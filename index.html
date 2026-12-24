@@ -246,7 +246,7 @@
     <div class="dex-sheet-handle"></div>
     <div class="dex-sheet-content">
       <div class="dex-sheet-header">
-        <div class="dex-sheet-thumb-lg" data-fieldguide-target="sheetThumb" data-action="click->fieldguide#toggleSheetPhotos" title="Tap for quick-look photos"></div>
+        <div class="dex-sheet-thumb-lg" data-fieldguide-target="sheetThumb" data-action="click->fieldguide#openSheetLightbox" title="Tap to view photos"></div>
         <div style="flex:1;min-width:0;">
           <div class="dex-sheet-name" data-fieldguide-target="sheetName"></div>
           <div class="bookmark-secondary" data-fieldguide-target="sheetSecondary" style="display:none;"></div>
@@ -256,9 +256,6 @@
       </div>
 
       <div class="dex-sheet-badges mt-3" data-fieldguide-target="sheetBadges"></div>
-
-      <!-- Quick-look photos (tap the image above) -->
-      <div class="dex-sheet-section mt-4 dex-sheet-photos" data-fieldguide-target="sheetPhotos" hidden></div>
 
       <!-- Heatmap -->
       <div class="dex-sheet-section mt-4">
@@ -278,8 +275,11 @@
   </div>
 
   <!-- Quick-look photo lightbox (must stay inside the fieldguide controller element) -->
-  <div class="dex-photo-lightbox" data-fieldguide-target="sheetLightbox" data-action="click->fieldguide#closeSheetPhoto" hidden>
-    <img data-fieldguide-target="sheetLightboxImg" alt="Species photo">
+  <div class="dex-photo-lightbox" data-fieldguide-target="sheetLightbox" data-action="click->fieldguide#closeSheetPhoto touchstart->fieldguide#sheetTouchStart touchend->fieldguide#sheetTouchEnd" hidden>
+    <button class="dex-lightbox-nav dex-lightbox-prev" type="button" aria-label="Previous photo" data-action="click->fieldguide#prevSheetPhoto">‹</button>
+    <img data-fieldguide-target="sheetLightboxImg" alt="Species photo" data-action="click->fieldguide#nextSheetPhoto">
+    <button class="dex-lightbox-nav dex-lightbox-next" type="button" aria-label="Next photo" data-action="click->fieldguide#nextSheetPhoto">›</button>
+    <div class="dex-lightbox-caption" data-fieldguide-target="sheetLightboxCaption"></div>
   </div>
 
   </main>

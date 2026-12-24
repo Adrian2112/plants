@@ -22,7 +22,7 @@ export default class extends Controller {
     "search", "locationName", "radiusBadge",
     "totalSeen", "totalUnseen", "totalTotal",
     "sheet", "sheetBackdrop", "sheetThumb", "sheetName", "sheetSecondary", "sheetSci", "sheetObs",
-    "sheetBadges", "sheetMapContainer", "sheetChart", "sheetLink", "sheetPhotos", "sheetLightbox", "sheetLightboxImg",
+    "sheetBadges", "sheetMapContainer", "sheetChart", "sheetLink", "sheetLightbox", "sheetLightboxImg", "sheetLightboxCaption",
     "areaPicker", "areaMap",
   ]
 
@@ -568,8 +568,7 @@ export default class extends Controller {
     this.sheetTaxonId = taxonId
     this.sheetIconic = el.dataset.taxonIconic || ""
     this.sheetPhotosLoadedFor = null
-    this.sheetPhotosTarget.hidden = true
-    this.sheetPhotosTarget.innerHTML = ""
+    this.sheetPhotosList = []
     this.sheetLightboxTarget.hidden = true
 
     this.sheetTarget.classList.add("is-open")
@@ -587,21 +586,27 @@ export default class extends Controller {
 
   // ─── Quick-look photos ─────────────────────────────────────────────────────
 
-  toggleSheetPhotos() {
-    const el = this.sheetPhotosTarget
-    el.hidden = !el.hidden
-    if (el.hidden) return
-    requestAnimationFrame(() => el.scrollIntoView({ behavior: "smooth", block: "nearest" }))
-    if (this.sheetPhotosLoadedFor !== this.sheetTaxonId) {
-      this.loadSheetPhotos(this.sheetTaxonId, this.sheetIconic)
+  // Tapping the sheet image opens the photo slideshow directly.
+  async openSheetLightbox() {
+    const taxonId = this.sheetTaxonId
+    if (!taxonId) return
+    this.sheetLightboxTarget.hidden = false
+    this.sheetLightboxImgTarget.removeAttribute("src")
+    this.sheetLightboxCaptionTarget.textContent = "Loading photos…"
+    if (this.sheetPhotosLoadedFor !== taxonId) {
+      await this.loadSheetPhotoList(taxonId, this.sheetIconic)
     }
+    if (this.sheetTaxonId !== taxonId) return // sheet moved on to another species
+    if (!this.sheetPhotosList?.length) {
+      this.sheetLightboxCaptionTarget.textContent = "No photos nearby yet"
+      return
+    }
+    this.showSheetPhoto(0)
   }
 
-  async loadSheetPhotos(taxonId, iconicTaxonName) {
+  async loadSheetPhotoList(taxonId, iconicTaxonName) {
     this.sheetPhotosLoadedFor = taxonId
-    this.sheetPhotosTarget.innerHTML =
-      `<div class="is-size-7 has-text-grey mb-2">📷 Quick look</div>
-       <div style="color:var(--text-muted);font-size:0.75rem;padding:0.5rem 0;">Loading photos…</div>`
+    this.sheetPhotosList = []
 
     const filters = getFiltersForTaxon(iconicTaxonName).filter(f => f.termId != null)
     const effective = filters.length ? filters : [{ label: "Photos", termId: null, termValueId: null }]
@@ -617,37 +622,44 @@ export default class extends Controller {
         return { label: filter.label, photos: [] }
       }
     }))
-    const withPhotos = sections.filter(s => s.photos.length)
 
-    if (this.sheetTaxonId !== taxonId) return // sheet moved on to another species
-
-    if (!withPhotos.length) {
-      this.sheetPhotosTarget.innerHTML =
-        `<div class="is-size-7 has-text-grey mb-2">📷 Quick look</div>
-         <div style="color:var(--text-muted);font-size:0.75rem;padding:0.5rem 0;">No categorized photos nearby yet.</div>`
-      return
+    // Flatten across categories (2 per category) for the slideshow.
+    for (const s of sections) {
+      for (const p of s.photos) {
+        this.sheetPhotosList.push({ label: s.label, src: p.large || p.medium || p.small })
+      }
     }
-
-    this.sheetPhotosTarget.innerHTML =
-      `<div class="is-size-7 has-text-grey mb-2">📷 Quick look — tap a photo to enlarge</div>` +
-      withPhotos.map(s => `
-        <div class="dex-quicklook-section">
-          <div class="dex-quicklook-label">${s.label}</div>
-          <div class="dex-quicklook-grid">
-            ${s.photos.map(p => `
-              <div class="dex-quicklook-item" data-action="click->fieldguide#openSheetPhoto" data-photo-large="${p.large || p.medium || p.small}">
-                <img src="${p.medium || p.small}" alt="${s.label} photo" loading="lazy">
-              </div>`).join("")}
-          </div>
-        </div>`).join("")
   }
 
-  openSheetPhoto(e) {
-    e.stopPropagation()
-    const src = e.currentTarget.dataset.photoLarge
-    if (!src) return
-    this.sheetLightboxImgTarget.src = src.replace("square", "large")
+  showSheetPhoto(i) {
+    const list = this.sheetPhotosList || []
+    if (!list.length) return
+    this.sheetPhotoIndex = ((i % list.length) + list.length) % list.length
+    const photo = list[this.sheetPhotoIndex]
+    this.sheetLightboxImgTarget.src = photo.src.replace("square", "large")
+    this.sheetLightboxCaptionTarget.textContent = `${photo.label} · ${this.sheetPhotoIndex + 1} of ${list.length}`
     this.sheetLightboxTarget.hidden = false
+  }
+
+  nextSheetPhoto(e) {
+    e?.stopPropagation()
+    this.showSheetPhoto((this.sheetPhotoIndex || 0) + 1)
+  }
+
+  prevSheetPhoto(e) {
+    e?.stopPropagation()
+    this.showSheetPhoto((this.sheetPhotoIndex || 0) - 1)
+  }
+
+  sheetTouchStart(e) {
+    this.sheetTouchX = e.changedTouches[0].screenX
+  }
+
+  sheetTouchEnd(e) {
+    const dx = e.changedTouches[0].screenX - (this.sheetTouchX || 0)
+    if (Math.abs(dx) > 50) {
+      if (dx < 0) this.nextSheetPhoto(); else this.prevSheetPhoto()
+    }
   }
 
   closeSheetPhoto() {

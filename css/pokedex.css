@@ -468,12 +468,17 @@
   gap: 0.35rem;
   flex-wrap: wrap;
   margin-top: 0.3rem;
+  min-width: 0;
 }
 
 .dex-block-meta {
   font-size: 0.68rem;
   color: var(--text-muted);
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+  flex: 1 1 auto;
   margin-right: 0.1rem;
 }
 
@@ -683,6 +688,38 @@
   max-height: 100%;
   border-radius: 8px;
   object-fit: contain;
+}
+
+.dex-lightbox-nav {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 44px;
+  height: 64px;
+  background: rgba(255, 255, 255, 0.12);
+  border: none;
+  border-radius: 8px;
+  color: #fff;
+  font-size: 2rem;
+  line-height: 1;
+  cursor: pointer;
+  z-index: 2;
+}
+
+.dex-lightbox-prev { left: 0.5rem; }
+.dex-lightbox-next { right: 0.5rem; }
+
+.dex-lightbox-caption {
+  position: absolute;
+  bottom: 1rem;
+  left: 50%;
+  transform: translateX(-50%);
+  color: #fff;
+  font-size: 0.85rem;
+  background: rgba(0, 0, 0, 0.55);
+  padding: 0.3rem 0.8rem;
+  border-radius: 999px;
+  white-space: nowrap;
 }
 
 .dex-sheet-name {
