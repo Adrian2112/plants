@@ -3,6 +3,7 @@ import { getObservationPhotos } from "../services/inat_api.js"
 import { getActiveCoords, onLocationChange } from "../services/location_service.js"
 import { getFiltersForTaxon } from "../services/taxon_filters.js"
 import { getUsername } from "../services/settings_service.js"
+import { PhotoZoom } from "../lib/photo_zoom.js"
 
 export default class extends Controller {
   static targets = ["tabs", "grid", "empty", "loadMore", "mineSection", "mineGrid", "lightbox", "lightboxImg", "lightboxCaption"]
@@ -19,8 +20,9 @@ export default class extends Controller {
     this.lightboxIndex = 0
 
     this.handleKey = this.handleKey.bind(this)
-    this.handleSwipeStart = this.handleSwipeStart.bind(this)
-    this.handleSwipeEnd = this.handleSwipeEnd.bind(this)
+    this.photoZoom = new PhotoZoom(this.lightboxTarget, this.lightboxImgTarget, {
+      onSwipe: (dir) => dir > 0 ? this.nextPhoto() : this.prevPhoto(),
+    })
 
     this.cleanupLocationListener = onLocationChange(() => {
       if (this.taxonId) this.switchFilter(this.currentFilter)
@@ -29,6 +31,7 @@ export default class extends Controller {
 
   disconnect() {
     this.cleanupLocationListener?.()
+    this.photoZoom?.destroy()
   }
 
   show({ detail: { taxon } }) {
@@ -163,20 +166,18 @@ export default class extends Controller {
     this.showLightboxPhoto()
     this.lightboxTarget.classList.add("is-active")
     document.addEventListener("keydown", this.handleKey)
-    this.lightboxTarget.addEventListener("touchstart", this.handleSwipeStart, { passive: true })
-    this.lightboxTarget.addEventListener("touchend", this.handleSwipeEnd, { passive: true })
   }
 
   closeLightbox() {
+    this.photoZoom?.reset()
     this.lightboxTarget.classList.remove("is-active")
     document.removeEventListener("keydown", this.handleKey)
-    this.lightboxTarget.removeEventListener("touchstart", this.handleSwipeStart)
-    this.lightboxTarget.removeEventListener("touchend", this.handleSwipeEnd)
   }
 
   showLightboxPhoto() {
     const photo = this.lightboxPhotos[this.lightboxIndex]
     if (!photo) return
+    this.photoZoom?.reset()
     const img = this.lightboxImgTarget
     img.onerror = null
     if (!navigator.onLine) {
@@ -207,17 +208,5 @@ export default class extends Controller {
     if (event.key === "Escape") this.closeLightbox()
     if (event.key === "ArrowLeft") this.prevPhoto()
     if (event.key === "ArrowRight") this.nextPhoto()
-  }
-
-  handleSwipeStart(event) {
-    this.touchStartX = event.changedTouches[0].screenX
-  }
-
-  handleSwipeEnd(event) {
-    const diff = event.changedTouches[0].screenX - this.touchStartX
-    if (Math.abs(diff) > 50) {
-      if (diff > 0) this.prevPhoto()
-      else this.nextPhoto()
-    }
   }
 }

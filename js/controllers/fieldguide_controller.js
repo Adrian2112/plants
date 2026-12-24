@@ -3,6 +3,7 @@ import { getNearbySpecies, getNearbySpeciesForMonth, getUserSpecies, getUserSpec
 import { getActiveCoords, getLocationName, onLocationChange, setActiveLocation } from "../services/location_service.js"
 import { getUsername, getPrimaryLanguage, getSecondaryLanguage, LANGUAGES } from "../services/settings_service.js"
 import { getDisplayName, getFiltersForTaxon } from "../services/taxon_filters.js"
+import { PhotoZoom } from "../lib/photo_zoom.js"
 
 const TAB_ICONS = {
   Birds: "🐦", Plants: "🌿", Insects: "🦋", Mammals: "🦊", Reptiles: "🦎",
@@ -50,6 +51,11 @@ export default class extends Controller {
     this.searchQuery  = ""
     this.pendingRadius = this.radiusValue
 
+    this.sheetPhotoZoom = new PhotoZoom(this.sheetLightboxTarget, this.sheetLightboxImgTarget, {
+      onSwipe: (dir) => dir > 0 ? this.nextSheetPhoto() : this.prevSheetPhoto(),
+      onTap: () => this.nextSheetPhoto(),
+    })
+
     this.closeDropdownsOnOutsideClick = () => this.closeAllDropdowns()
     document.addEventListener("click", this.closeDropdownsOnOutsideClick)
 
@@ -69,6 +75,7 @@ export default class extends Controller {
   disconnect() {
     this.cleanupLocation?.()
     document.removeEventListener("click", this.closeDropdownsOnOutsideClick)
+    this.sheetPhotoZoom?.destroy()
   }
 
   // ─── Location UI ───────────────────────────────────────────────────────────
@@ -601,6 +608,7 @@ export default class extends Controller {
     const taxonId = this.sheetTaxonId
     if (!taxonId) return
     this.sheetLightboxTarget.hidden = false
+    this.sheetPhotoZoom?.reset()
     this.sheetLightboxImgTarget.removeAttribute("src")
     this.sheetLightboxInfoTarget.innerHTML = ""
     this.sheetLightboxCaptionTarget.textContent = "Loading photos…"
@@ -678,6 +686,7 @@ export default class extends Controller {
     if (!list.length) return
     this.sheetPhotoIndex = ((i % list.length) + list.length) % list.length
     const photo = list[this.sheetPhotoIndex]
+    this.sheetPhotoZoom?.reset()
     this.sheetLightboxImgTarget.src = photo.src.replace("square", "large")
     this.sheetLightboxCaptionTarget.textContent = `${photo.label} · ${this.sheetPhotoIndex + 1} of ${list.length}`
     // Same info as the full taxon-page lightbox: attribution, date,
@@ -708,18 +717,8 @@ export default class extends Controller {
     this.showSheetPhoto((this.sheetPhotoIndex || 0) - 1)
   }
 
-  sheetTouchStart(e) {
-    this.sheetTouchX = e.changedTouches[0].screenX
-  }
-
-  sheetTouchEnd(e) {
-    const dx = e.changedTouches[0].screenX - (this.sheetTouchX || 0)
-    if (Math.abs(dx) > 50) {
-      if (dx < 0) this.nextSheetPhoto(); else this.prevSheetPhoto()
-    }
-  }
-
   closeSheetPhoto() {
+    this.sheetPhotoZoom?.reset()
     this.sheetLightboxTarget.hidden = true
   }
 
