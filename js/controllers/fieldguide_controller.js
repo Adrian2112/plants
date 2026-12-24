@@ -124,6 +124,12 @@ export default class extends Controller {
     const nextMo         = month === 12 ? 1 : month + 1
     const username       = getUsername()
 
+    // Skip redundant loads: a location-change event (e.g. GPS resolving
+    // after first paint) re-triggers load() with identical params.
+    const signature = [lat, lng, radius, locale, secondaryLocale, month, username].join("|")
+    if (signature === this.loadSignature) return
+    this.loadSignature = signature
+
     this.showLoading()
 
     try {
@@ -145,6 +151,7 @@ export default class extends Controller {
 
       this.render()
     } catch {
+      this.loadSignature = null // allow a later location change to retry
       this.showError()
     }
   }
@@ -238,9 +245,12 @@ export default class extends Controller {
     }).join("")
     this.tabsTarget.scrollLeft = 0
 
+    this.currentGroups = groups
+    // Render only the active tab upfront; other tabs render lazily on
+    // first switch so first paint isn't blocked by ~500 hidden rows.
     this.contentsTarget.innerHTML = names.map(g => `
       <div class="dex-tab-content ${g === this.activeTab ? "is-active" : ""}" data-content="${g}">
-        ${this.renderItems(groups[g])}
+        ${g === this.activeTab ? this.renderItems(groups[g]) : ""}
       </div>`
     ).join("")
   }
@@ -311,7 +321,12 @@ export default class extends Controller {
     const key = e.currentTarget.dataset.tab
     this.activeTab = key
     this.tabsTarget.querySelectorAll("a").forEach(a => a.classList.toggle("is-active", a.dataset.tab === key))
-    this.contentsTarget.querySelectorAll(".dex-tab-content").forEach(c => c.classList.toggle("is-active", c.dataset.content === key))
+    this.contentsTarget.querySelectorAll(".dex-tab-content").forEach(c => {
+      c.classList.toggle("is-active", c.dataset.content === key)
+      if (c.dataset.content === key && !c.childElementCount && this.currentGroups?.[key]) {
+        c.innerHTML = this.renderItems(this.currentGroups[key])
+      }
+    })
     e.currentTarget.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "center" })
   }
 
