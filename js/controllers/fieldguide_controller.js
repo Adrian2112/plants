@@ -4,6 +4,7 @@ import { getActiveCoords, getLocationName, onLocationChange, setActiveLocation }
 import { getUsername, getPrimaryLanguage, getSecondaryLanguage, LANGUAGES } from "../services/settings_service.js"
 import { getDisplayName, getFiltersForTaxon } from "../services/taxon_filters.js"
 import { PhotoZoom } from "../lib/photo_zoom.js"
+import { getEbirdSpeciesCode } from "../services/ebird_api.js"
 
 const TAB_ICONS = {
   Birds: "🐦", Plants: "🌿", Insects: "🦋", Mammals: "🦊", Reptiles: "🦎",
@@ -23,7 +24,7 @@ export default class extends Controller {
     "search", "locationName", "radiusBadge",
     "totalSeen", "totalUnseen", "totalTotal",
     "sheet", "sheetBackdrop", "sheetThumb", "sheetName", "sheetSecondary", "sheetSci", "sheetObs",
-    "sheetBadges", "sheetMapContainer", "sheetChart", "sheetLink", "sheetLightbox", "sheetLightboxImg", "sheetLightboxCaption", "sheetLightboxInfo",
+    "sheetBadges", "sheetMapContainer", "sheetChart", "sheetLink", "sheetMerlin", "sheetLightbox", "sheetLightboxImg", "sheetLightboxCaption", "sheetLightboxInfo",
     "areaPicker", "areaMap",
   ]
 
@@ -566,6 +567,9 @@ export default class extends Controller {
     this.sheetSciTarget.textContent  = taxonSci
     this.sheetObsTarget.textContent  = `${parseInt(taxonCount).toLocaleString()} observations nearby`
     this.sheetLinkTarget.href        = `taxon.html?taxon_id=${taxonId}`
+    this.sheetMerlinTarget.style.display = "none"
+    this.sheetMerlinTarget.removeAttribute("href")
+    this.loadSheetMerlin(taxonId, taxonSci, taxonName, el.dataset.taxonIconic || "")
 
     const seasonBadge = inSeason
       ? `<span class="dex-sheet-badge is-season">🌱 In season</span>`
@@ -720,6 +724,16 @@ export default class extends Controller {
   closeSheetPhoto() {
     this.sheetPhotoZoom?.reset()
     this.sheetLightboxTarget.hidden = true
+  }
+
+  async loadSheetMerlin(taxonId, sciName, commonName, iconicTaxonName) {
+    if (iconicTaxonName !== "Aves") return
+    try {
+      const code = await getEbirdSpeciesCode(sciName, commonName)
+      if (!code || this.sheetTaxonId !== taxonId) return
+      this.sheetMerlinTarget.href = `https://merlinbirds.org/species/${code}`
+      this.sheetMerlinTarget.style.display = ""
+    } catch { /* optional */ }
   }
 
   async loadSheetMap(taxonId) {

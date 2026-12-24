@@ -1,6 +1,7 @@
 import { Controller } from "@hotwired/stimulus"
 import { getLocalizedName } from "../services/inat_api.js"
 import { getSecondaryLanguage, LANGUAGES } from "../services/settings_service.js"
+import { getEbirdSpeciesCode } from "../services/ebird_api.js"
 
 export default class extends Controller {
   static targets = ["container"]
@@ -10,6 +11,7 @@ export default class extends Controller {
     document.title = `${taxon.preferred_common_name || taxon.name} — PlantScope`
     const nav = document.getElementById("section-nav")
     if (nav) nav.style.display = ""
+    this.loadMerlinLink(taxon)
 
     const secondaryLocale = getSecondaryLanguage()
     if (secondaryLocale) {
@@ -69,6 +71,7 @@ export default class extends Controller {
           <p class="subtitle is-5 is-italic has-text-grey mb-1">
             ${scientificName}
             <a href="https://www.inaturalist.org/taxa/${taxon.id}" target="_blank" rel="noopener" class="is-size-7 ml-2" style="font-style:normal;">iNat ↗</a>
+            ${taxon.iconic_taxon_name === "Aves" ? `<span class="merlin-link-slot"></span>` : ""}
           </p>
           <p class="plant-secondary-name is-size-6 has-text-grey-light mb-2" style="${getSecondaryLanguage() ? "" : "display:none;"}"></p>
           ${ancestors ? `<p class="is-size-7 has-text-grey-light mb-4">${ancestors}</p>` : ""}
@@ -77,5 +80,16 @@ export default class extends Controller {
       </div>
       <div class="is-hidden-desktop">${aboutBox}</div>
     `
+  }
+
+  async loadMerlinLink(taxon) {
+    if (taxon.iconic_taxon_name !== "Aves") return
+    const slot = this.containerTarget.querySelector(".merlin-link-slot")
+    if (!slot) return
+    try {
+      const code = await getEbirdSpeciesCode(taxon.name, taxon.preferred_common_name)
+      if (!code || !slot.isConnected) return
+      slot.innerHTML = `<a href="https://merlinbirds.org/species/${code}" target="_blank" rel="noopener" class="is-size-7 ml-2" style="font-style:normal;">Merlin ↗</a>`
+    } catch { /* Merlin link optional */ }
   }
 }
