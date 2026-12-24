@@ -111,6 +111,31 @@
   }
 }
 
+/* ── Seasons tab ── */
+
+.dex-season-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.dex-season-chip {
+  background: var(--surface-light);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--text-secondary);
+  font-size: 0.72rem;
+  padding: 0.25rem 0.65rem;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.dex-season-chip.is-active {
+  background: var(--primary-dark);
+  border-color: var(--primary);
+  color: #fff;
+}
+
 /* ── Map panel ── */
 
 .dex-map-panel {

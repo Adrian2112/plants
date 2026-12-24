@@ -159,11 +159,63 @@ export async function getRareNearbyBirds({ lat, lng, radius, locale = "en", perP
   return data.results || []
 }
 
+async function speciesInGroup(groupId, { lat, lng, radius, locale = "en" } = {}) {
+  const params = new URLSearchParams({ taxon_id: groupId, per_page: "20", locale })
+  if (lat != null && lng != null) {
+    params.set("lat", r2(lat))
+    params.set("lng", r2(lng))
+    params.set("radius", radius ?? 50)
+  }
+  const data = await apiFetch(`${BASE}/observations/species_counts?${params.toString()}`)
+  return data.results || []
+}
+
+// Similar species for a full taxon view: top species in the same genus
+// (nearby when location is available), falling back to the same family.
+export async function getSimilarSpecies(taxon, { lat, lng, radius, locale = "en", limit = 4 } = {}) {
+  const ancestors = taxon.ancestors || []
+  const genusId = taxon.rank === "genus" ? taxon.id : ancestors.find(a => a.rank === "genus")?.id
+  const familyId = taxon.rank === "family" ? taxon.id : ancestors.find(a => a.rank === "family")?.id
+
+  const seen = new Set([taxon.id])
+  const out = []
+  const add = (results) => {
+    for (const r of results) {
+      if (!r.taxon || seen.has(r.taxon.id)) continue
+      seen.add(r.taxon.id)
+      out.push(r)
+      if (out.length >= limit) return
+    }
+  }
+
+  if (genusId) {
+    try { add(await speciesInGroup(genusId, { lat, lng, radius, locale })) } catch { /* ignore */ }
+  }
+  if (out.length < 2 && familyId) {
+    try { add(await speciesInGroup(familyId, { lat, lng, radius, locale })) } catch { /* ignore */ }
+  }
+  return out.slice(0, limit)
+}
+
 export async function getNearbySpeciesForMonth({ lat, lng, radius, month, locale = "en" } = {}) {
   if (lat == null || lng == null) return []
   let url = `${BASE}/observations/species_counts?per_page=500&locale=${locale}&lat=${r2(lat)}&lng=${r2(lng)}&radius=${radius ?? 50}&month=${month}`
   const data = await apiFetch(url)
-  return data.results
+  const results = data.results || []
+  results.totalResults = data.total_results ?? results.length
+  return results
+}
+
+// Species observed nearby during a month with a phenology annotation
+// (e.g. Flowering = term 12/13, Fruiting = 12/14, Green Leaves = 36/38).
+export async function getPhenologySpecies({ lat, lng, radius, month, termId, termValueId, locale = "en", perPage = 500 } = {}) {
+  if (lat == null || lng == null) return []
+  let url = `${BASE}/observations/species_counts?per_page=${perPage}&locale=${locale}&lat=${r2(lat)}&lng=${r2(lng)}&radius=${radius ?? 50}&month=${month}`
+  if (termId != null) url += `&term_id=${termId}&term_value_id=${termValueId}`
+  const data = await apiFetch(url)
+  const results = data.results || []
+  results.totalResults = data.total_results ?? results.length
+  return results
 }
 
 const RECENT_TTL = 5 * 60 * 1000 // "recent" uploads shouldn't sit in cache for 24h

@@ -19,6 +19,7 @@ import SoundsController from "./controllers/sounds_controller.js"
 import NearbyController from "./controllers/nearby_controller.js"
 import FieldguideController from "./controllers/fieldguide_controller.js"
 import MenuController from "./controllers/menu_controller.js"
+import SimilarController from "./controllers/similar_controller.js"
 import { mountSharedNavbar } from "./components/navbar.js"
 
 mountSharedNavbar()
@@ -38,6 +39,7 @@ app.register("sounds", SoundsController)
 app.register("nearby", NearbyController)
 app.register("fieldguide", FieldguideController)
 app.register("menu", MenuController)
+app.register("similar", SimilarController)
 
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("./sw.js").catch(() => {})

@@ -1,5 +1,5 @@
 import { Controller } from "@hotwired/stimulus"
-import { getNearbySpecies, getNearbySpeciesForMonth, getUserSpecies, getUserSpeciesGlobal, getUserObservationDates, getHistogram, getObservationPhotos, getRecentObservations, pickDiversePhotos, getRareNearbyBirds } from "../services/inat_api.js"
+import { getNearbySpecies, getNearbySpeciesForMonth, getPhenologySpecies, getUserSpecies, getUserSpeciesGlobal, getUserObservationDates, getHistogram, getObservationPhotos, getRecentObservations, pickDiversePhotos, getRareNearbyBirds } from "../services/inat_api.js"
 import { getActiveCoords, getLocationName, onLocationChange, setActiveLocation } from "../services/location_service.js"
 import { getUsername, getPrimaryLanguage, getSecondaryLanguage, LANGUAGES } from "../services/settings_service.js"
 import { getDisplayName, getFiltersForTaxon } from "../services/taxon_filters.js"
@@ -16,12 +16,23 @@ const TAB_ORDER = ["Birds", "Plants", "Insects", "Mammals", "Reptiles", "Amphibi
 const FILTER_LABELS = { all: "All", unseen: "Unseen", seen: "Seen" }
 const SEASON_LABELS = { any: "Any season", inseason: "🌱 In season", soon: "🔜 Coming soon", off: "❄ Off season" }
 const SORT_LABELS   = { popular: "↓ Popular", availability: "↓ Availability", az: "A → Z", unseen: "Unseen first", rare: "↑ Rarest first" }
-const ABUNDANCE_LABELS = { all: "Any abundance", common: "Common (100+)", uncommon: "Uncommon (10–99)", rare: "Rare (<10)" }
+
+const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+const SEASON_CATEGORIES = [
+  { key: "all",            label: "All species" },
+  { key: "flowering",      label: "🌼 Flowering",     termId: 12, termValueId: 13 },
+  { key: "fruiting",       label: "🍓 Fruiting",      termId: 12, termValueId: 14 },
+  { key: "budding",        label: "🌱 Budding",       termId: 12, termValueId: 15 },
+  { key: "green-leaves",   label: "🍃 Green Leaves",  termId: 36, termValueId: 38 },
+  { key: "colored-leaves", label: "🍂 Colored Leaves", termId: 36, termValueId: 39 },
+  { key: "leaf-buds",      label: "🌿 Leaf Buds",     termId: 36, termValueId: 37 },
+  { key: "no-leaves",      label: "🪵 No Leaves",     termId: 36, termValueId: 40 },
+]
 
 export default class extends Controller {
   static targets = [
     "tabs", "contents",
-    "filterLabel", "seasonLabel", "sortLabel", "abundanceLabel",
+    "filterLabel", "seasonLabel", "sortLabel",
     "rarePanel", "rareBadge", "rareList",
     "search", "locationName", "radiusBadge",
     "totalSeen", "totalUnseen", "totalTotal",
@@ -33,7 +44,6 @@ export default class extends Controller {
   static values = {
     filter: { type: String, default: "all" },
     season: { type: String, default: "any" },
-    abundance: { type: String, default: "all" },
     sort:   { type: String, default: "popular" },
     radius: { type: Number, default: 50 },
   }
@@ -54,6 +64,9 @@ export default class extends Controller {
     this.L            = null
     this.searchQuery  = ""
     this.pendingRadius = this.radiusValue
+    this.seasonMonth = new Date().getMonth() + 1
+    this.seasonCategory = "all"
+    this.seasonCache = new Map()
 
     this.sheetPhotoZoom = new PhotoZoom(this.sheetLightboxTarget, this.sheetLightboxImgTarget, {
       onSwipe: (dir) => dir > 0 ? this.nextSheetPhoto() : this.prevSheetPhoto(),
@@ -224,10 +237,6 @@ export default class extends Controller {
     if (this.seasonValue === "soon")     list = list.filter(({ taxon }) =>  this.soonIds.has(taxon.id))
     if (this.seasonValue === "off")      list = list.filter(({ taxon }) => !this.inSeasonIds.has(taxon.id) && !this.soonIds.has(taxon.id))
 
-    if (this.abundanceValue === "common")   list = list.filter(e => e.count >= 100)
-    if (this.abundanceValue === "uncommon") list = list.filter(e => e.count >= 10 && e.count < 100)
-    if (this.abundanceValue === "rare")     list = list.filter(e => e.count < 10)
-
     if (this.sortValue === "rare") {
       list.sort((a, b) => a.count - b.count)
     } else if (this.sortValue === "availability") {
@@ -329,7 +338,7 @@ export default class extends Controller {
       if (!names.includes(g)) names.push(g)
     }
 
-    if (!names.length && !this.recentObs.length) {
+    if (!names.length && !this.recentObs.length && this.activeTab !== "Seasons") {
       this.tabsTarget.innerHTML = ""
       this.contentsTarget.innerHTML = `
         <div style="padding:2rem 1rem;text-align:center;color:var(--text-muted);">
@@ -338,7 +347,7 @@ export default class extends Controller {
       return
     }
 
-    if (!this.activeTab || (this.activeTab !== "Recent" && !groups[this.activeTab])) this.activeTab = "Recent"
+    if (!this.activeTab || (this.activeTab !== "Recent" && this.activeTab !== "Seasons" && !groups[this.activeTab])) this.activeTab = "Recent"
 
     const recentTab = `
         <a class="${this.activeTab === "Recent" ? "is-active" : ""}" data-tab="Recent"
@@ -347,7 +356,13 @@ export default class extends Controller {
           <span class="dex-tab-badge">${this.recentObs.length}</span>
         </a>`
 
-    this.tabsTarget.innerHTML = recentTab + names.map(g => {
+    const seasonsTab = `
+        <a class="${this.activeTab === "Seasons" ? "is-active" : ""}" data-tab="Seasons"
+           data-action="click->fieldguide#switchTab">
+          📅 <span class="dex-tab-label">Seasons</span>
+        </a>`
+
+    this.tabsTarget.innerHTML = recentTab + seasonsTab + names.map(g => {
       const seenCount = groups[g].filter(({ taxon }) => this.seenIds.has(taxon.id)).length
       return `
         <a class="${g === this.activeTab ? "is-active" : ""}" data-tab="${g}"
@@ -365,11 +380,154 @@ export default class extends Controller {
       <div class="dex-tab-content ${this.activeTab === "Recent" ? "is-active" : ""}" data-content="Recent">
         ${this.activeTab === "Recent" ? this.renderRecentItems() : ""}
       </div>`
-    this.contentsTarget.innerHTML = recentContent + names.map(g => `
+    const seasonsContent = `
+      <div class="dex-tab-content ${this.activeTab === "Seasons" ? "is-active" : ""}" data-content="Seasons">
+        ${this.activeTab === "Seasons" ? this.seasonsHTML() : ""}
+      </div>`
+    this.contentsTarget.innerHTML = recentContent + seasonsContent + names.map(g => `
       <div class="dex-tab-content ${g === this.activeTab ? "is-active" : ""}" data-content="${g}">
         ${g === this.activeTab ? this.renderItems(groups[g]) : ""}
       </div>`
     ).join("")
+    if (this.activeTab === "Seasons") this.loadSeasonData()
+  }
+
+  // ─── Seasons tab ───────────────────────────────────────────────────────────
+
+  seasonsHTML() {
+    const monthOptions = MONTH_NAMES.map((m, i) =>
+      `<option value="${i + 1}" ${i + 1 === this.seasonMonth ? "selected" : ""}>${m}</option>`
+    ).join("")
+    const chips = SEASON_CATEGORIES.map(c =>
+      `<button type="button" class="dex-season-chip ${c.key === this.seasonCategory ? "is-active" : ""}"
+        data-action="click->fieldguide#onSeasonCategoryChange" data-category="${c.key}">${c.label}</button>`
+    ).join("")
+    return `
+      <div class="is-flex is-align-items-center mb-3" style="gap:0.5rem;">
+        <div class="select is-small">
+          <select data-action="change->fieldguide#onSeasonMonthChange" aria-label="Month">${monthOptions}</select>
+        </div>
+        <span class="is-size-7 has-text-grey">near ${escapeText(getLocationName() || "your location")}</span>
+      </div>
+      <div class="dex-season-chips mb-3">${chips}</div>
+      <div data-season-results>
+        <p class="has-text-grey is-size-7">Loading…</p>
+      </div>`
+  }
+
+  onSeasonMonthChange(e) {
+    this.seasonMonth = parseInt(e.currentTarget.value, 10)
+    this.refreshSeasonsUI()
+  }
+
+  onSeasonCategoryChange(e) {
+    this.seasonCategory = e.currentTarget.dataset.category
+    this.refreshSeasonsUI()
+  }
+
+  refreshSeasonsUI() {
+    const panel = this.contentsTarget.querySelector('[data-content="Seasons"]')
+    if (!panel) return
+    panel.innerHTML = this.seasonsHTML()
+    this.loadSeasonData()
+  }
+
+  async loadSeasonData() {
+    const coords = getActiveCoords()
+    if (!coords) return
+    const month = this.seasonMonth
+    const category = this.seasonCategory
+    const locale = getPrimaryLanguage()
+    const radius = coords.radius ?? this.radiusValue
+    const cacheKey = [coords.lat, coords.lng, radius, month, category, locale].join("|")
+
+    if (this.seasonCache.has(cacheKey)) {
+      this.renderSeasonData(cacheKey, month, category, this.seasonCache.get(cacheKey))
+      return
+    }
+
+    const resultsEl = () => this.contentsTarget.querySelector('[data-content="Seasons"] [data-season-results]')
+    const loadingEl = resultsEl()
+    if (loadingEl) loadingEl.innerHTML = `<p class="has-text-grey is-size-7">Loading…</p>`
+
+    try {
+      let results
+      if (category === "all") {
+        results = await getNearbySpeciesForMonth({ lat: coords.lat, lng: coords.lng, radius, month, locale })
+      } else {
+        const cat = SEASON_CATEGORIES.find(c => c.key === category)
+        results = await getPhenologySpecies({
+          lat: coords.lat, lng: coords.lng, radius, month,
+          termId: cat.termId, termValueId: cat.termValueId, locale,
+        })
+      }
+      const total = results.totalResults ?? results.length
+      const data = { results: [...results].sort((a, b) => b.count - a.count), total }
+      this.seasonCache.set(cacheKey, data)
+      if (this.activeTab === "Seasons" && this.seasonMonth === month && this.seasonCategory === category) {
+        this.renderSeasonData(cacheKey, month, category, data)
+      }
+    } catch {
+      if (this.activeTab === "Seasons" && this.seasonMonth === month && this.seasonCategory === category) {
+        const el = resultsEl()
+        if (el) el.innerHTML = `<p class="has-text-grey is-size-7">Could not load seasonal data.</p>`
+      }
+    }
+  }
+
+  renderSeasonData(cacheKey, month, category, { results, total }) {
+    const panel = this.contentsTarget.querySelector('[data-content="Seasons"]')
+    const el = panel?.querySelector("[data-season-results]")
+    if (!el) return
+    const cat = SEASON_CATEGORIES.find(c => c.key === category)
+    const totalLabel = total > results.length
+      ? `${results.length} of ${total.toLocaleString()}`
+      : total.toLocaleString()
+    const heading = `<p class="is-size-7 has-text-grey mb-2">${cat.label} · ${MONTH_NAMES[month - 1]} · ${totalLabel} species</p>`
+    if (!results.length) {
+      el.innerHTML = `${heading}<p class="has-text-grey is-size-7">No observations matching this filter nearby in ${MONTH_NAMES[month - 1]}.</p>`
+      return
+    }
+    el.innerHTML = heading + results.map(({ count, taxon }) => {
+      const name      = taxon.preferred_common_name || taxon.name
+      const photo     = taxon.default_photo?.square_url || ""
+      const iconic    = taxon.iconic_taxon_name || ""
+      const seen      = this.seenIds.has(taxon.id)
+      const inSeason  = this.inSeasonIds.has(taxon.id)
+      const soon      = this.soonIds.has(taxon.id)
+      const secondary = this.secondaryNames[taxon.id] || ""
+      const lastSeen  = seen ? (this.seenDates[taxon.id] || "") : ""
+      const icon      = TAB_ICONS[getDisplayName(iconic)] || "🌿"
+      return `
+        <a class="panel-block dex-block ${seen ? "is-seen" : ""}"
+           href="#"
+           data-action="click->fieldguide#openSheet"
+           data-taxon-id="${taxon.id}"
+           data-taxon-name="${name}"
+           data-taxon-sci="${taxon.name}"
+           data-taxon-count="${count}"
+           data-taxon-photo="${photo}"
+           data-taxon-seen="${seen}"
+           data-taxon-inseason="${inSeason}"
+           data-taxon-soon="${soon}"
+           data-taxon-secondary="${secondary}"
+           data-taxon-last-seen="${lastSeen}"
+           data-taxon-group="${getDisplayName(iconic)}"
+           data-taxon-iconic="${iconic}">
+          <div class="dex-block-thumb">
+            ${photo ? `<img src="${photo}" alt="${name}" loading="lazy">` : `<span style="font-size:1.4rem;">${icon}</span>`}
+            ${seen ? `<span class="dex-seen-dot"></span>` : ""}
+          </div>
+          <div class="dex-block-body">
+            <div class="dex-block-name">${name}</div>
+            ${secondary ? `<div class="bookmark-secondary">${secondary}</div>` : ""}
+            <div class="dex-block-sci">${taxon.name}</div>
+            <div class="dex-block-footer">
+              <span class="dex-block-meta">${count.toLocaleString()} obs · ${MONTH_NAMES[month - 1]}</span>
+            </div>
+          </div>
+        </a>`
+    }).join("")
   }
 
   renderRecentItems() {
@@ -506,6 +664,7 @@ export default class extends Controller {
       c.classList.toggle("is-active", c.dataset.content === key)
       if (c.dataset.content === key && !c.childElementCount) {
         if (key === "Recent") c.innerHTML = this.renderRecentItems()
+        else if (key === "Seasons") { c.innerHTML = this.seasonsHTML(); this.loadSeasonData() }
         else if (this.currentGroups?.[key]) c.innerHTML = this.renderItems(this.currentGroups[key])
       }
     })
@@ -516,7 +675,6 @@ export default class extends Controller {
 
   toggleFilterDropdown(e) { e.stopPropagation(); this.toggleDropdown("filterDropdown") }
   toggleSeasonDropdown(e) { e.stopPropagation(); this.toggleDropdown("seasonDropdown") }
-  toggleAbundanceDropdown(e) { e.stopPropagation(); this.toggleDropdown("abundanceDropdown") }
   toggleSortDropdown(e)   { e.stopPropagation(); this.toggleDropdown("sortDropdown")   }
 
   toggleDropdown(id) {
@@ -556,16 +714,6 @@ export default class extends Controller {
     this.sortValue = val
     this.sortLabelTarget.textContent = SORT_LABELS[val] || val
     this.markActive("sortDropdown", val)
-    this.closeAllDropdowns()
-    this.render()
-  }
-
-  setAbundance(e) {
-    e.stopPropagation()
-    const val = e.currentTarget.dataset.value
-    this.abundanceValue = val
-    this.abundanceLabelTarget.textContent = ABUNDANCE_LABELS[val] || val
-    this.markActive("abundanceDropdown", val)
     this.closeAllDropdowns()
     this.render()
   }
@@ -887,6 +1035,10 @@ export default class extends Controller {
     if (!this.L) this.L = await import("leaflet")
     return this.L
   }
+}
+
+function escapeText(s) {
+  return String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]))
 }
 
 function formatDate(dateStr) {

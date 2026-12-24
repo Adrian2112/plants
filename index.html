@@ -211,29 +211,6 @@
           </div>
         </div>
 
-        <!-- Abundance filter -->
-        <div class="dropdown dex-dropdown" id="abundanceDropdown">
-          <div class="dropdown-trigger">
-            <button class="button dex-dd-btn" aria-haspopup="true" aria-controls="abundanceMenu"
-                    data-action="click->fieldguide#toggleAbundanceDropdown">
-              <span data-fieldguide-target="abundanceLabel">Any abundance</span>
-              <span class="dex-dd-caret">▾</span>
-            </button>
-          </div>
-          <div class="dropdown-menu dex-dd-menu" id="abundanceMenu" role="menu">
-            <div class="dropdown-content dex-dd-content">
-              <a class="dropdown-item dex-dd-item is-active"
-                 data-value="all" data-action="click->fieldguide#setAbundance">Any abundance</a>
-              <a class="dropdown-item dex-dd-item"
-                 data-value="common" data-action="click->fieldguide#setAbundance">Common (100+)</a>
-              <a class="dropdown-item dex-dd-item"
-                 data-value="uncommon" data-action="click->fieldguide#setAbundance">Uncommon (10–99)</a>
-              <a class="dropdown-item dex-dd-item"
-                 data-value="rare" data-action="click->fieldguide#setAbundance">Rare (&lt;10)</a>
-            </div>
-          </div>
-        </div>
-
         <!-- Sort dropdown -->
         <div class="dropdown dex-dropdown" id="sortDropdown">
           <div class="dropdown-trigger">
