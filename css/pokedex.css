@@ -722,6 +722,36 @@
   white-space: nowrap;
 }
 
+.dex-lightbox-info {
+  position: absolute;
+  bottom: 3.4rem;
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 92vw;
+  color: #ddd;
+  font-size: 0.75rem;
+  text-align: center;
+  background: rgba(0, 0, 0, 0.55);
+  padding: 0.4rem 0.8rem;
+  border-radius: 10px;
+  line-height: 1.5;
+}
+
+.dex-lightbox-info:empty {
+  display: none;
+}
+
+.dex-lightbox-info a {
+  color: #81C784;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.dex-lightbox-info a:hover {
+  text-decoration: underline;
+}
+
 .dex-sheet-name {
   font-size: 1.05rem;
   font-weight: 700;

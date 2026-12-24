@@ -22,7 +22,7 @@ export default class extends Controller {
     "search", "locationName", "radiusBadge",
     "totalSeen", "totalUnseen", "totalTotal",
     "sheet", "sheetBackdrop", "sheetThumb", "sheetName", "sheetSecondary", "sheetSci", "sheetObs",
-    "sheetBadges", "sheetMapContainer", "sheetChart", "sheetLink", "sheetLightbox", "sheetLightboxImg", "sheetLightboxCaption",
+    "sheetBadges", "sheetMapContainer", "sheetChart", "sheetLink", "sheetLightbox", "sheetLightboxImg", "sheetLightboxCaption", "sheetLightboxInfo",
     "areaPicker", "areaMap",
   ]
 
@@ -594,6 +594,7 @@ export default class extends Controller {
     if (!taxonId) return
     this.sheetLightboxTarget.hidden = false
     this.sheetLightboxImgTarget.removeAttribute("src")
+    this.sheetLightboxInfoTarget.innerHTML = ""
     this.sheetLightboxCaptionTarget.textContent = "Loading photos…"
     if (this.sheetPhotosLoadedFor !== taxonId) {
       await this.loadSheetPhotoList(taxonId, this.sheetIconic)
@@ -643,7 +644,11 @@ export default class extends Controller {
       if (p.obsId != null && seenObsGlobal.has(p.obsId)) return
       seenSrc.add(src)
       if (p.obsId != null) seenObsGlobal.add(p.obsId)
-      this.sheetPhotosList.push({ label, src, mine: label === "Mine" })
+      this.sheetPhotosList.push({
+        label, src, mine: label === "Mine",
+        obsId: p.obsId || null, attribution: p.attribution || "",
+        date: p.date || "", place: p.place || "", observer: p.observer || "",
+      })
     }
     for (const p of pickDiversePhotos(mine.photos || [], 12)) pushPhoto("Mine", p)
     for (const s of sections) {
@@ -680,7 +685,22 @@ export default class extends Controller {
     const photo = list[this.sheetPhotoIndex]
     this.sheetLightboxImgTarget.src = photo.src.replace("square", "large")
     this.sheetLightboxCaptionTarget.textContent = `${photo.label} · ${this.sheetPhotoIndex + 1} of ${list.length}`
+    // Same info as the full taxon-page lightbox: attribution, date,
+    // place, observer, and a link to the observation.
+    const esc = (s) => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]))
+    const parts = []
+    if (photo.attribution) parts.push(`<span>${esc(photo.attribution)}</span>`)
+    if (photo.date) parts.push(`<span>${esc(photo.date)}</span>`)
+    if (photo.place) parts.push(`<span>📍 ${esc(photo.place)}</span>`)
+    if (photo.observer) parts.push(`<span>by ${esc(photo.observer)}</span>`)
+    this.sheetLightboxInfoTarget.innerHTML =
+      parts.join(` <span>·</span> `) +
+      (photo.obsId ? ` <a href="https://www.inaturalist.org/observations/${photo.obsId}" target="_blank" rel="noopener" data-action="click->fieldguide#stopLightboxClick">View on iNaturalist ↗</a>` : "")
     this.sheetLightboxTarget.hidden = false
+  }
+
+  stopLightboxClick(e) {
+    e.stopPropagation()
   }
 
   nextSheetPhoto(e) {
