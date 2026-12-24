@@ -197,9 +197,9 @@ export async function getSimilarSpecies(taxon, { lat, lng, radius, locale = "en"
   return out.slice(0, limit)
 }
 
-export async function getNearbySpeciesForMonth({ lat, lng, radius, month, locale = "en" } = {}) {
+export async function getNearbySpeciesForMonth({ lat, lng, radius, month, locale = "en", perPage = 500 } = {}) {
   if (lat == null || lng == null) return []
-  let url = `${BASE}/observations/species_counts?per_page=500&locale=${locale}&lat=${r2(lat)}&lng=${r2(lng)}&radius=${radius ?? 50}&month=${month}`
+  let url = `${BASE}/observations/species_counts?per_page=${perPage}&locale=${locale}&lat=${r2(lat)}&lng=${r2(lng)}&radius=${radius ?? 50}&month=${month}`
   const data = await apiFetch(url)
   const results = data.results || []
   results.totalResults = data.total_results ?? results.length
