@@ -6,6 +6,12 @@
   <title>Field Guide — PlantScope</title>
 
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌿</text></svg>">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="apple-touch-icon" href="./icons/icon-180.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="PlantScope">
+  <meta name="theme-color" content="#16213e">
   <link rel="preconnect" href="https://cdn.jsdelivr.net">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bulma@1/css/bulma.min.css">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9/dist/leaflet.min.css">
@@ -91,6 +97,10 @@
         </div>
       </div>
       <div class="autocomplete-results is-hidden-desktop" data-search-target="results"></div>
+
+      <div class="has-text-centered mb-3" data-search-target="pasteWrap" hidden>
+        <button class="button is-small is-outlined" type="button" data-action="click->search#pasteFromClipboard">📋 Open shared link</button>
+      </div>
 
       <!-- Header -->
       <div class="dex-header mb-4">

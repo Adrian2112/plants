@@ -20,12 +20,59 @@ async function wikipediaSciName(title, lang = "en") {
 }
 
 export default class extends Controller {
-  static targets = ["input", "results", "error"]
+  static targets = ["input", "results", "error", "pasteWrap"]
 
   connect() {
     this.debounceTimer = null
     this.checkUrlParams(false)
+    this.setupStandaloneClipboard()
     window.addEventListener("popstate", () => this.checkUrlParams(false))
+  }
+
+  // iOS `webapp://` launches the Home Screen app but drops the query
+  // string, so a Shortcut can instead copy the link to the clipboard
+  // and open the app; offer a one-tap button to read it.
+  isStandalone() {
+    return window.matchMedia?.("(display-mode: standalone)")?.matches || window.navigator.standalone === true
+  }
+
+  setupStandaloneClipboard() {
+    if (!this.isStandalone() || getUrlParams()) return
+    if (this.hasPasteWrapTarget) this.pasteWrapTarget.hidden = false
+  }
+
+  extractClipboardLink(text) {
+    if (!text) return null
+    let raw = String(text).trim()
+    raw = raw.replace(/^PLANTSCOPE:\s*/i, "").trim()
+    if (!raw) return null
+    if (!raw.includes("://")) {
+      try {
+        const decoded = decodeURIComponent(raw)
+        if (decoded.includes("://")) raw = decoded
+      } catch { /* ignore */ }
+    }
+    const parsed = parseInput(raw)
+    if (!parsed || parsed.type === "search" || parsed.type === "error") return null
+    return raw
+  }
+
+  async pasteFromClipboard() {
+    try {
+      const text = await navigator.clipboard.readText()
+      const link = this.extractClipboardLink(text)
+      if (!link) {
+        this.showError("Clipboard doesn't contain a supported link.")
+        return
+      }
+      const url = new URL(window.location.href)
+      url.search = ""
+      url.hash = ""
+      url.searchParams.set("url", link)
+      window.location.href = url.toString()
+    } catch {
+      this.showError("Couldn't read the clipboard. Paste the link into the search box instead.")
+    }
   }
 
   get navigateTo() {
