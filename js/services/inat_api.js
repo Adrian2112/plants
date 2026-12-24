@@ -63,7 +63,7 @@ export async function getObservationPhotos(taxonId, { termId, termValueId, page 
       })
     }
   }
-  return { photos, totalResults: data.total_results, page }
+  return { photos, totalResults: data.total_results, obsCount: data.results.length, page }
 }
 
 /**

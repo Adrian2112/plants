@@ -1,8 +1,8 @@
 // Bump APP_VERSION together with CACHE_NAME in sw.js on every deploy,
 // and update BUILD_TIME to the deploy moment. Shown in the burger menu
 // so you can tell at a glance whether the phone is running new code.
-export const APP_VERSION = "v40"
-export const BUILD_TIME = "2026-12-24T22:11:55Z"
+export const APP_VERSION = "v41"
+export const BUILD_TIME = "2026-12-24T22:14:25Z"
 
 export function buildStamp() {
   const d = new Date(BUILD_TIME)

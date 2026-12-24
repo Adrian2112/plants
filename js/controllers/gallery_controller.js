@@ -12,9 +12,14 @@ export default class extends Controller {
     this.taxonId = null
     this.filters = []
     this.currentFilter = 0
-    this.page = 1
     this.loading = false
     this.allPhotos = []
+    this.photoPool = []
+    this.poolIndex = 0
+    this.nextObsPage = 1
+    this.loadedObservations = 0
+    this.totalObservations = 0
+    this.batchSize = 12
     this.minePhotos = []
     this.lightboxPhotos = []
     this.lightboxIndex = 0
@@ -59,8 +64,12 @@ export default class extends Controller {
 
   switchFilter(index) {
     this.currentFilter = index
-    this.page = 1
     this.allPhotos = []
+    this.photoPool = []
+    this.poolIndex = 0
+    this.nextObsPage = 1
+    this.loadedObservations = 0
+    this.totalObservations = 0
     this.tabsTarget.querySelectorAll("li").forEach((li, i) => li.classList.toggle("is-active", i === index))
     this.gridTarget.innerHTML = this.skeletons()
     this.loadPhotos()
@@ -72,27 +81,46 @@ export default class extends Controller {
     this.loadMoreTarget.style.display = "none"
 
     const filter = this.filters[this.currentFilter] || this.filters[0]
+    const isFirst = this.allPhotos.length === 0
+    const locationOpts = getActiveCoords() || {}
     try {
-      const locationOpts = getActiveCoords() || {}
-      const { photos, totalResults } = await getObservationPhotos(this.taxonId, {
-        termId: filter.termId,
-        termValueId: filter.termValueId,
-        page: this.page,
-        ...locationOpts,
-      })
+      // Show photos in batches of 12. Observation pages are fetched only
+      // when the buffered photo pool runs low; each observation may have
+      // multiple photos.
+      while (
+        this.photoPool.length - this.poolIndex < this.batchSize &&
+        (this.nextObsPage === 1 || this.loadedObservations < this.totalObservations)
+      ) {
+        const { photos, totalResults, obsCount } = await getObservationPhotos(this.taxonId, {
+          termId: filter.termId,
+          termValueId: filter.termValueId,
+          page: this.nextObsPage,
+          perPage: 30,
+          ...locationOpts,
+        })
+        const fetchedObs = obsCount ?? 0
+        this.totalObservations = totalResults ?? 0
+        this.loadedObservations += fetchedObs
+        this.nextObsPage++
+        this.photoPool.push(...photos)
+        if (!fetchedObs) break
+        if (this.loadedObservations >= this.totalObservations) break
+      }
 
-      if (this.page === 1) this.gridTarget.innerHTML = ""
+      const batch = this.photoPool.slice(this.poolIndex, this.poolIndex + this.batchSize)
+      this.poolIndex += batch.length
 
-      if (photos.length === 0 && this.page === 1) {
+      if (isFirst) this.gridTarget.innerHTML = ""
+      if (!batch.length && isFirst) {
         this.showEmpty(`No ${filter.label.toLowerCase()} photos available for this species.`)
       } else {
         this.emptyTarget.style.display = "none"
-        this.appendPhotos(photos)
-        if (this.allPhotos.length < totalResults) this.loadMoreTarget.style.display = ""
+        this.appendPhotos(batch)
+        const hasMore = this.poolIndex < this.photoPool.length || this.loadedObservations < this.totalObservations
+        if (hasMore) this.loadMoreTarget.style.display = ""
       }
-      this.page++
     } catch {
-      if (this.page === 1) this.showEmpty("Unable to load photos.")
+      if (isFirst) this.showEmpty("Unable to load photos.")
     }
     this.loading = false
   }
@@ -131,11 +159,12 @@ export default class extends Controller {
     if (!username) return
 
     try {
-      const { photos } = await getObservationPhotos(this.taxonId, { userLogin: username, perPage: 30 })
-      if (photos.length === 0) return
-      this.minePhotos = photos
+      const { photos } = await getObservationPhotos(this.taxonId, { userLogin: username, perPage: 12 })
+      const minePhotos = photos.slice(0, 12)
+      if (minePhotos.length === 0) return
+      this.minePhotos = minePhotos
       this.mineSectionTarget.style.display = ""
-      this.mineGridTarget.innerHTML = photos.map((p, i) => `
+      this.mineGridTarget.innerHTML = minePhotos.map((p, i) => `
         <div class="gallery-item" data-action="click->gallery#openMineLightbox" data-mine-index="${i}">
           <img src="${p.small}" alt="My observation" loading="lazy">
           ${(p.date || p.place) ? `
