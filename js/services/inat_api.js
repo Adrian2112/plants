@@ -98,11 +98,13 @@ export async function getUserSpecies(username, { lat, lng, radius, locale = "en"
   let url = `${BASE}/observations/species_counts?user_login=${encodeURIComponent(username)}&per_page=500&locale=${locale}`
   if (lat != null && lng != null) url += `&lat=${r2(lat)}&lng=${r2(lng)}&radius=${radius ?? 200}`
   const data = await apiFetch(url)
-  return data.results.sort((a, b) => {
+  const sorted = data.results.sort((a, b) => {
     const nameA = a.taxon.preferred_common_name || a.taxon.name
     const nameB = b.taxon.preferred_common_name || b.taxon.name
     return nameA.localeCompare(nameB)
   })
+  sorted.totalResults = data.total_results // true count beyond the 500 cap
+  return sorted
 }
 
 export async function getUserObservationDates(username, { lat, lng, radius } = {}) {
@@ -121,11 +123,13 @@ export async function getNearbySpecies({ lat, lng, radius, locale = "en" } = {})
   if (lat == null || lng == null) return []
   let url = `${BASE}/observations/species_counts?per_page=500&locale=${locale}&lat=${r2(lat)}&lng=${r2(lng)}&radius=${radius ?? 50}`
   const data = await apiFetch(url)
-  return data.results.sort((a, b) => {
+  const sorted = data.results.sort((a, b) => {
     const nameA = a.taxon.preferred_common_name || a.taxon.name
     const nameB = b.taxon.preferred_common_name || b.taxon.name
     return nameA.localeCompare(nameB)
   })
+  sorted.totalResults = data.total_results // true count beyond the 500 cap
+  return sorted
 }
 
 export async function getNearbySpeciesForMonth({ lat, lng, radius, month, locale = "en" } = {}) {

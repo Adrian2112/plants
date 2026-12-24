@@ -145,6 +145,9 @@ export default class extends Controller {
       ])
 
       this.allSpecies     = all.sort((a, b) => b.count - a.count)
+      // True totals from the API (page is capped at 500, total_results is not)
+      this.totalNearby = all.totalResults ?? all.length
+      this.totalSeenInArea = username ? (seenData.totalResults ?? seenData.length) : 0
       this.inSeasonIds    = new Set(thisMonth.map(e => e.taxon.id))
       this.soonIds        = new Set(nextMonth.filter(e => !this.inSeasonIds.has(e.taxon.id)).map(e => e.taxon.id))
       this.seenIds        = new Set(seenData.map(e => e.taxon.id))
@@ -220,15 +223,15 @@ export default class extends Controller {
   }
 
   updateTotals() {
-    const seen  = this.allSpecies.filter(({ taxon }) => this.seenIds.has(taxon.id)).length
-    const total = this.allSpecies.length
+    const total = this.totalNearby ?? this.allSpecies.length
+    const seen = Math.min(this.totalSeenInArea ?? this.allSpecies.filter(({ taxon }) => this.seenIds.has(taxon.id)).length, total)
     this.setTotals(seen, total - seen, total)
   }
 
   setTotals(seen, unseen, total) {
-    if (this.hasTotalSeenTarget)   this.totalSeenTarget.textContent   = seen
-    if (this.hasTotalUnseenTarget) this.totalUnseenTarget.textContent = unseen
-    if (this.hasTotalTotalTarget)  this.totalTotalTarget.textContent  = total
+    if (this.hasTotalSeenTarget)   this.totalSeenTarget.textContent   = seen.toLocaleString()
+    if (this.hasTotalUnseenTarget) this.totalUnseenTarget.textContent = unseen.toLocaleString()
+    if (this.hasTotalTotalTarget)  this.totalTotalTarget.textContent  = total.toLocaleString()
   }
 
   renderPanel(filtered) {
