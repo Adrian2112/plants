@@ -1,5 +1,5 @@
 import { Controller } from "@hotwired/stimulus"
-import { getNearbySpecies, getNearbySpeciesForMonth, getUserSpecies, getUserObservationDates, getHistogram, getObservationPhotos, getRecentObservations } from "../services/inat_api.js"
+import { getNearbySpecies, getNearbySpeciesForMonth, getUserSpecies, getUserObservationDates, getHistogram, getObservationPhotos, getRecentObservations, pickDiversePhotos } from "../services/inat_api.js"
 import { getActiveCoords, getLocationName, onLocationChange, setActiveLocation } from "../services/location_service.js"
 import { getUsername, getPrimaryLanguage, getSecondaryLanguage, LANGUAGES } from "../services/settings_service.js"
 import { getDisplayName, getFiltersForTaxon } from "../services/taxon_filters.js"
@@ -577,6 +577,7 @@ export default class extends Controller {
 
     this.loadSheetMap(taxonId)
     this.loadSheetChart(taxonId)
+    this.loadSheetHero(taxonId)
   }
 
   closeSheet() {
@@ -611,16 +612,19 @@ export default class extends Controller {
 
     const filters = getFiltersForTaxon(iconicTaxonName).filter(f => f.termId != null)
     const effective = filters.length ? filters : [{ label: "Photos", termId: null, termValueId: null }]
-    const locationOpts = getActiveCoords() || {}
 
     const username = getUsername()
     const [sections, mine] = await Promise.all([
       Promise.all(effective.map(async (filter) => {
         try {
+          // Global top-ranked (votes) observations — deliberately NOT
+          // location-filtered for the quick view slideshow. Pick the
+          // top 2 from different uploads/users instead of 2 photos of
+          // one scene.
           const { photos } = await getObservationPhotos(taxonId, {
-            termId: filter.termId, termValueId: filter.termValueId, perPage: 2, ...locationOpts,
+            termId: filter.termId, termValueId: filter.termValueId, perPage: 10,
           })
-          return { label: filter.label, photos: photos.slice(0, 2) }
+          return { label: filter.label, photos: pickDiversePhotos(photos, 2) }
         } catch {
           return { label: filter.label, photos: [] }
         }
@@ -630,32 +634,43 @@ export default class extends Controller {
         : Promise.resolve({ photos: [] }),
     ])
 
-    // Your own uploads first ("Mine"), then 2 per category nearby.
+    // Your own uploads first ("Mine"), then 2 ranked per category nearby.
     const seenSrc = new Set()
+    const seenObsGlobal = new Set()
     const pushPhoto = (label, p) => {
       const src = p.large || p.medium || p.small
       if (!src || seenSrc.has(src)) return
+      if (p.obsId != null && seenObsGlobal.has(p.obsId)) return
       seenSrc.add(src)
+      if (p.obsId != null) seenObsGlobal.add(p.obsId)
       this.sheetPhotosList.push({ label, src, mine: label === "Mine" })
     }
-    for (const p of (mine.photos || [])) pushPhoto("Mine", p)
+    for (const p of pickDiversePhotos(mine.photos || [], 12)) pushPhoto("Mine", p)
     for (const s of sections) {
       for (const p of s.photos) pushPhoto(s.label, p)
     }
 
-    // Fallback: no labeled photos available -> first few general photos.
+    // Fallback: no labeled photos available -> first few general
+    // (global top-ranked) photos.
     if (!this.sheetPhotosList.length) {
       try {
-        const near = await getObservationPhotos(taxonId, { perPage: 6, ...locationOpts })
-        for (const p of near.photos.slice(0, 6)) pushPhoto("Photos", p)
+        const all = await getObservationPhotos(taxonId, { perPage: 10 })
+        for (const p of pickDiversePhotos(all.photos, 6)) pushPhoto("Photos", p)
       } catch { /* ignore */ }
     }
-    if (!this.sheetPhotosList.length) {
-      try {
-        const all = await getObservationPhotos(taxonId, { perPage: 6 })
-        for (const p of all.photos.slice(0, 6)) pushPhoto("Photos", p)
-      } catch { /* ignore */ }
-    }
+  }
+
+  // Replace the sheet hero image with the #1 ranked (global, votes)
+  // photo for the species.
+  async loadSheetHero(taxonId) {
+    try {
+      const { photos } = await getObservationPhotos(taxonId, { perPage: 1 })
+      const top = photos[0]
+      if (!top || this.sheetTaxonId !== taxonId) return
+      const name = this.sheetNameTarget.textContent
+      this.sheetThumbTarget.innerHTML =
+        `<img src="${top.medium || top.small}" alt="${name}" style="width:100%;height:100%;object-fit:cover;">`
+    } catch { /* keep default taxon photo */ }
   }
 
   showSheetPhoto(i) {

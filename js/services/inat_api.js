@@ -66,6 +66,34 @@ export async function getObservationPhotos(taxonId, { termId, termValueId, page 
   return { photos, totalResults: data.total_results, page }
 }
 
+/**
+ * Pick up to `limit` photos from a ranked (votes-ordered) flat photo list,
+ * at most one per observation, preferring photos from different users.
+ */
+export function pickDiversePhotos(photos, limit = 2) {
+  const chosen = []
+  const seenObs = new Set()
+  const seenUsers = new Set()
+  for (const p of photos) {
+    if (chosen.length >= limit) break
+    if (p.obsId != null && seenObs.has(p.obsId)) continue
+    if (p.observer && seenUsers.has(p.observer)) continue
+    chosen.push(p)
+    if (p.obsId != null) seenObs.add(p.obsId)
+    if (p.observer) seenUsers.add(p.observer)
+  }
+  if (chosen.length < limit) {
+    for (const p of photos) {
+      if (chosen.length >= limit) break
+      if (chosen.includes(p)) continue
+      if (p.obsId != null && seenObs.has(p.obsId)) continue
+      chosen.push(p)
+      if (p.obsId != null) seenObs.add(p.obsId)
+    }
+  }
+  return chosen
+}
+
 export async function getUserSpecies(username, { lat, lng, radius, locale = "en" } = {}) {
   let url = `${BASE}/observations/species_counts?user_login=${encodeURIComponent(username)}&per_page=500&locale=${locale}`
   if (lat != null && lng != null) url += `&lat=${r2(lat)}&lng=${r2(lng)}&radius=${radius ?? 200}`
