@@ -1,8 +1,8 @@
 import { Controller } from "@hotwired/stimulus"
-import { getNearbySpecies, getNearbySpeciesForMonth, getUserSpecies, getUserObservationDates, getHistogram } from "../services/inat_api.js"
+import { getNearbySpecies, getNearbySpeciesForMonth, getUserSpecies, getUserObservationDates, getHistogram, getObservationPhotos } from "../services/inat_api.js"
 import { getActiveCoords, getLocationName, onLocationChange, setActiveLocation } from "../services/location_service.js"
 import { getUsername, getPrimaryLanguage, getSecondaryLanguage, LANGUAGES } from "../services/settings_service.js"
-import { getDisplayName } from "../services/taxon_filters.js"
+import { getDisplayName, getFiltersForTaxon } from "../services/taxon_filters.js"
 
 const TAB_ICONS = {
   Birds: "🐦", Plants: "🌿", Insects: "🦋", Mammals: "🦊", Reptiles: "🦎",
@@ -22,7 +22,7 @@ export default class extends Controller {
     "search", "locationName", "radiusBadge",
     "totalSeen", "totalUnseen", "totalTotal",
     "sheet", "sheetBackdrop", "sheetThumb", "sheetName", "sheetSecondary", "sheetSci", "sheetObs",
-    "sheetBadges", "sheetMapContainer", "sheetChart", "sheetLink",
+    "sheetBadges", "sheetMapContainer", "sheetChart", "sheetLink", "sheetPhotos", "sheetLightbox", "sheetLightboxImg",
     "areaPicker", "areaMap",
   ]
 
@@ -293,7 +293,8 @@ export default class extends Controller {
            data-taxon-soon="${soon}"
            data-taxon-secondary="${secondary}"
            data-taxon-last-seen="${lastSeen}"
-           data-taxon-group="${getDisplayName(taxon.iconic_taxon_name)}">
+           data-taxon-group="${getDisplayName(taxon.iconic_taxon_name)}"
+           data-taxon-iconic="${taxon.iconic_taxon_name || ""}">
           <div class="dex-block-thumb">
             ${photo
               ? `<img src="${photo}" alt="${name}" loading="lazy">`
@@ -470,6 +471,13 @@ export default class extends Controller {
     this.sheetChartTarget.innerHTML =
       `<div style="color:var(--text-muted);font-size:0.75rem;text-align:center;padding-top:0.5rem;">Loading…</div>`
 
+    this.sheetTaxonId = taxonId
+    this.sheetIconic = el.dataset.taxonIconic || ""
+    this.sheetPhotosLoadedFor = null
+    this.sheetPhotosTarget.hidden = true
+    this.sheetPhotosTarget.innerHTML = ""
+    this.sheetLightboxTarget.hidden = true
+
     this.sheetTarget.classList.add("is-open")
     this.sheetBackdropTarget.classList.add("is-open")
 
@@ -480,6 +488,76 @@ export default class extends Controller {
   closeSheet() {
     this.sheetTarget.classList.remove("is-open")
     this.sheetBackdropTarget.classList.remove("is-open")
+    this.sheetLightboxTarget.hidden = true
+  }
+
+  // ─── Quick-look photos ─────────────────────────────────────────────────────
+
+  toggleSheetPhotos() {
+    const el = this.sheetPhotosTarget
+    el.hidden = !el.hidden
+    if (el.hidden) return
+    requestAnimationFrame(() => el.scrollIntoView({ behavior: "smooth", block: "nearest" }))
+    if (this.sheetPhotosLoadedFor !== this.sheetTaxonId) {
+      this.loadSheetPhotos(this.sheetTaxonId, this.sheetIconic)
+    }
+  }
+
+  async loadSheetPhotos(taxonId, iconicTaxonName) {
+    this.sheetPhotosLoadedFor = taxonId
+    this.sheetPhotosTarget.innerHTML =
+      `<div class="is-size-7 has-text-grey mb-2">📷 Quick look</div>
+       <div style="color:var(--text-muted);font-size:0.75rem;padding:0.5rem 0;">Loading photos…</div>`
+
+    const filters = getFiltersForTaxon(iconicTaxonName).filter(f => f.termId != null)
+    const effective = filters.length ? filters : [{ label: "Photos", termId: null, termValueId: null }]
+    const locationOpts = getActiveCoords() || {}
+
+    const sections = await Promise.all(effective.map(async (filter) => {
+      try {
+        const { photos } = await getObservationPhotos(taxonId, {
+          termId: filter.termId, termValueId: filter.termValueId, perPage: 2, ...locationOpts,
+        })
+        return { label: filter.label, photos: photos.slice(0, 2) }
+      } catch {
+        return { label: filter.label, photos: [] }
+      }
+    }))
+    const withPhotos = sections.filter(s => s.photos.length)
+
+    if (this.sheetTaxonId !== taxonId) return // sheet moved on to another species
+
+    if (!withPhotos.length) {
+      this.sheetPhotosTarget.innerHTML =
+        `<div class="is-size-7 has-text-grey mb-2">📷 Quick look</div>
+         <div style="color:var(--text-muted);font-size:0.75rem;padding:0.5rem 0;">No categorized photos nearby yet.</div>`
+      return
+    }
+
+    this.sheetPhotosTarget.innerHTML =
+      `<div class="is-size-7 has-text-grey mb-2">📷 Quick look — tap a photo to enlarge</div>` +
+      withPhotos.map(s => `
+        <div class="dex-quicklook-section">
+          <div class="dex-quicklook-label">${s.label}</div>
+          <div class="dex-quicklook-grid">
+            ${s.photos.map(p => `
+              <div class="dex-quicklook-item" data-action="click->fieldguide#openSheetPhoto" data-photo-large="${p.large || p.medium || p.small}">
+                <img src="${p.medium || p.small}" alt="${s.label} photo" loading="lazy">
+              </div>`).join("")}
+          </div>
+        </div>`).join("")
+  }
+
+  openSheetPhoto(e) {
+    e.stopPropagation()
+    const src = e.currentTarget.dataset.photoLarge
+    if (!src) return
+    this.sheetLightboxImgTarget.src = src.replace("square", "large")
+    this.sheetLightboxTarget.hidden = false
+  }
+
+  closeSheetPhoto() {
+    this.sheetLightboxTarget.hidden = true
   }
 
   async loadSheetMap(taxonId) {
@@ -557,8 +635,18 @@ export default class extends Controller {
 
 function formatDate(dateStr) {
   if (!dateStr) return ""
-  const d = new Date(dateStr + "T00:00:00")
-  const now = new Date()
-  const sameYear = d.getFullYear() === now.getFullYear()
+  // Parse YYYY-MM-DD manually so datetime strings / timezones can't
+  // break it (e.g. "2025-03-05T14:22:00-06:00" + "T00:00:00" is invalid).
+  const m = String(dateStr).match(/^(\d{4})-(\d{1,2})-(\d{1,2})/)
+  let d, year
+  if (m) {
+    year = +m[1]
+    d = new Date(year, +m[2] - 1, +m[3])
+  } else {
+    d = new Date(dateStr)
+    if (isNaN(d)) return String(dateStr)
+    year = d.getFullYear()
+  }
+  const sameYear = year === new Date().getFullYear()
   return d.toLocaleDateString(undefined, { month: "short", day: "numeric", ...(!sameYear && { year: "numeric" }) })
 }

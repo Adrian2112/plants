@@ -613,6 +613,76 @@
   display: flex;
   align-items: center;
   justify-content: center;
+  cursor: pointer;
+  position: relative;
+}
+
+.dex-sheet-thumb-lg::after {
+  content: "📷";
+  position: absolute;
+  right: 2px;
+  bottom: 0;
+  font-size: 0.6rem;
+  line-height: 1;
+  background: rgba(0, 0, 0, 0.45);
+  border-radius: 0 0 10px 0;
+  padding: 2px 3px;
+}
+
+/* Quick-look photos */
+
+.dex-quicklook-section {
+  margin-bottom: 0.85rem;
+}
+
+.dex-quicklook-label {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  margin-bottom: 0.35rem;
+}
+
+.dex-quicklook-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.5rem;
+}
+
+.dex-quicklook-item {
+  border-radius: 8px;
+  overflow: hidden;
+  aspect-ratio: 4 / 3;
+  background: var(--surface-light);
+  cursor: pointer;
+}
+
+.dex-quicklook-item img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.dex-photo-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  background: rgba(0, 0, 0, 0.92);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+}
+
+.dex-photo-lightbox[hidden] {
+  display: none !important;
+}
+
+.dex-photo-lightbox img {
+  max-width: 100%;
+  max-height: 100%;
+  border-radius: 8px;
+  object-fit: contain;
 }
 
 .dex-sheet-name {
