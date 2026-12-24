@@ -567,7 +567,7 @@ export default class extends Controller {
       : `<span class="dex-sheet-badge" style="background:rgba(96,125,139,.12);color:#90a4ae;border-color:rgba(96,125,139,.3);">❄ Off season</span>`
 
     const seenBadge = seen
-      ? `<span class="dex-sheet-badge is-seen">✓ Last seen${taxonLastSeen ? ` ${formatDate(taxonLastSeen)}` : ""}</span>`
+      ? `<span class="dex-sheet-badge is-seen">✓ ${taxonLastSeen ? `Last seen ${formatDate(taxonLastSeen)}` : "Seen"}</span>`
       : ""
 
     this.sheetBadgesTarget.innerHTML = `${seenBadge}${seasonBadge}`
