@@ -35,5 +35,5 @@ app.register("nearby", NearbyController)
 app.register("fieldguide", FieldguideController)
 
 if ("serviceWorker" in navigator) {
-  navigator.serviceWorker.register("/sw.js").catch(() => {})
+  navigator.serviceWorker.register("./sw.js").catch(() => {})
 }

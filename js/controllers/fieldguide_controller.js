@@ -389,8 +389,8 @@ export default class extends Controller {
       zoomControl: true, scrollWheelZoom: false,
     }).setView(center, zoom)
 
-    L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png", {
-      attribution: "&copy; OSM &copy; CARTO", maxZoom: 16,
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors', maxZoom: 16,
     }).addTo(this.areaMapInst)
 
     if (coords) {
@@ -476,10 +476,10 @@ export default class extends Controller {
       const center = coords ? [coords.lat, coords.lng] : [20, 0]
 
       this.sheetMapInst = L.map(el, {
-        zoomControl: true, scrollWheelZoom: false, attributionControl: false,
+        zoomControl: true, scrollWheelZoom: false,
       }).setView(center, 9)
 
-      L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/dark_all/{z}/{x}/{y}{r}.png", {
+      L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
         maxZoom: 16,
       }).addTo(this.sheetMapInst)
 
