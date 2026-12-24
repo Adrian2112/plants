@@ -742,6 +742,15 @@ a:not(.button):not(.navbar-item):not(.dropdown-item) {
   text-overflow: ellipsis;
 }
 
+.dex-similar-count {
+  font-size: 0.62rem;
+  color: var(--accent);
+  margin-top: 0.2rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 /* Map / Leaflet dark theme */
 
 [data-map-target="container"] {

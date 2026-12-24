@@ -159,42 +159,20 @@ export async function getRareNearbyBirds({ lat, lng, radius, locale = "en", perP
   return data.results || []
 }
 
-async function speciesInGroup(groupId, { lat, lng, radius, locale = "en" } = {}) {
-  const params = new URLSearchParams({ taxon_id: groupId, per_page: "20", locale })
+// Other species commonly misidentified as this species, from iNaturalist
+// actual identification disagreements, scoped to the area when available.
+export async function getSimilarSpecies(taxon, { lat, lng, radius, limit = 4 } = {}) {
+  const params = new URLSearchParams({ taxon_id: taxon.id, per_page: String(Math.max(limit * 3, 12)) })
   if (lat != null && lng != null) {
     params.set("lat", r2(lat))
     params.set("lng", r2(lng))
-    params.set("radius", radius ?? 50)
+    // Misidentification counts need a regional sample; a tight local
+    // radius yields only singletons.
+    params.set("radius", Math.max(radius ?? 50, 500))
   }
-  const data = await apiFetch(`${BASE}/observations/species_counts?${params.toString()}`)
-  return data.results || []
-}
-
-// Similar species for a full taxon view: top species in the same genus
-// (nearby when location is available), falling back to the same family.
-export async function getSimilarSpecies(taxon, { lat, lng, radius, locale = "en", limit = 4 } = {}) {
-  const ancestors = taxon.ancestors || []
-  const genusId = taxon.rank === "genus" ? taxon.id : ancestors.find(a => a.rank === "genus")?.id
-  const familyId = taxon.rank === "family" ? taxon.id : ancestors.find(a => a.rank === "family")?.id
-
-  const seen = new Set([taxon.id])
-  const out = []
-  const add = (results) => {
-    for (const r of results) {
-      if (!r.taxon || seen.has(r.taxon.id)) continue
-      seen.add(r.taxon.id)
-      out.push(r)
-      if (out.length >= limit) return
-    }
-  }
-
-  if (genusId) {
-    try { add(await speciesInGroup(genusId, { lat, lng, radius, locale })) } catch { /* ignore */ }
-  }
-  if (out.length < 2 && familyId) {
-    try { add(await speciesInGroup(familyId, { lat, lng, radius, locale })) } catch { /* ignore */ }
-  }
-  return out.slice(0, limit)
+  const data = await apiFetch(`${BASE}/identifications/similar_species?${params.toString()}`)
+  const results = (data.results || []).filter(r => r.taxon && r.taxon.id !== taxon.id && r.count > 0)
+  return results.slice(0, limit)
 }
 
 export async function getNearbySpeciesForMonth({ lat, lng, radius, month, locale = "en", perPage = 500 } = {}) {

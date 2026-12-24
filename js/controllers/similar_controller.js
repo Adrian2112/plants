@@ -25,7 +25,7 @@ export default class extends Controller {
         return
       }
       const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]))
-      this.gridTarget.innerHTML = results.map(({ taxon: t }) => {
+      this.gridTarget.innerHTML = results.map(({ taxon: t, count }) => {
         const name = t.preferred_common_name || t.name
         const photo = t.default_photo?.square_url || ""
         return `
@@ -36,6 +36,7 @@ export default class extends Controller {
             <div class="dex-similar-body">
               <div class="dex-similar-name">${esc(name)}</div>
               <div class="dex-similar-sci">${esc(t.name)}</div>
+              <div class="dex-similar-count">${Number(count).toLocaleString()} misidentifications</div>
             </div>
           </a>`
       }).join("")
