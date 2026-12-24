@@ -19,6 +19,9 @@ import SoundsController from "./controllers/sounds_controller.js"
 import NearbyController from "./controllers/nearby_controller.js"
 import FieldguideController from "./controllers/fieldguide_controller.js"
 import MenuController from "./controllers/menu_controller.js"
+import { mountSharedNavbar } from "./components/navbar.js"
+
+mountSharedNavbar()
 
 const app = Application.start()
 app.register("search", SearchController)
