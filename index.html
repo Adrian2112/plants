@@ -88,19 +88,20 @@
 
       <!-- Mobile global search (hidden on desktop) -->
       <div class="field is-hidden-desktop mb-3">
-        <div class="control has-icons-left">
-          <input class="input" type="text" placeholder="Search or paste iNaturalist, Merlin or Wikipedia link..."
-            autocomplete="off"
-            data-search-target="input"
-            data-action="input->search#onInput">
-          <span class="icon is-left">🔍</span>
+        <div class="is-flex" style="gap:0.5rem;">
+          <div class="control has-icons-left" style="flex:1;min-width:0;">
+            <input class="input" type="text" placeholder="Search or paste iNaturalist, Merlin or Wikipedia link..."
+              autocomplete="off"
+              data-search-target="input"
+              data-action="input->search#onInput">
+            <span class="icon is-left">🔍</span>
+          </div>
+          <button class="button is-outlined" type="button" aria-label="Open shared link" title="Open shared link"
+            data-search-target="pasteWrap" data-action="click->search#pasteFromClipboard" hidden
+            style="flex-shrink:0;width:40px;height:40px;padding:0;">📋</button>
         </div>
       </div>
       <div class="autocomplete-results is-hidden-desktop" data-search-target="results"></div>
-
-      <div class="has-text-centered mb-3" data-search-target="pasteWrap" hidden>
-        <button class="button is-small is-outlined" type="button" data-action="click->search#pasteFromClipboard">📋 Open shared link</button>
-      </div>
 
       <!-- Header -->
       <div class="dex-header mb-4">
