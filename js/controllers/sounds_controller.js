@@ -101,65 +101,23 @@ export default class extends Controller {
       return
     }
     this.gridTarget.innerHTML = sorted.map(r => {
-      const locLine = [r.loc, r.distanceKm != null ? `${formatDistance(r.distanceKm)} away` : ""]
-        .filter(Boolean).join(" · ")
+      const loc = roughLocation(r)
+      const distance = r.distanceKm != null ? `${formatDistance(r.distanceKm)} away` : ""
+      const locLine = [loc, distance].filter(Boolean).join(" · ")
+      const metaLine = [formatDate(r.date), r.q ? `Quality ${r.q}` : ""].filter(Boolean).join(" · ")
       return `
         <div class="sound-item">
           <div class="sound-info">
-            ${locLine ? `<div class="is-size-7">${locLine}</div>` : ""}
-            <div class="has-text-grey is-size-7">${[r.q ? `Quality ${r.q}` : "", r.type, r.date, r.rec].filter(Boolean).join(" · ")}</div>
+            <div class="sound-type">${formatType(r.type)}</div>
+            ${locLine ? `<div class="sound-location">${locLine}</div>` : ""}
+            ${metaLine ? `<div class="sound-meta has-text-grey is-size-7">${metaLine}</div>` : ""}
           </div>
           <div class="sound-play-group">
             <span class="has-text-grey is-size-7">${formatLength(r.length)}</span>
-            <div class="is-flex" style="gap:0.3rem;">
-              <button class="sound-play-btn" data-file="${r.file}" data-action="click->sounds#togglePlay" aria-label="Play">▶</button>
-              <button class="sound-play-btn sound-download-btn" data-file="${r.file}" data-action="click->sounds#downloadSound" aria-label="Save offline" title="Save offline">⬇</button>
-            </div>
+            <button class="sound-play-btn" data-file="${r.file}" data-action="click->sounds#togglePlay" aria-label="Play">▶</button>
           </div>
         </div>`
     }).join("")
-    this.markCachedSounds()
-  }
-
-  markCachedSounds() {
-    if (!("caches" in window)) return
-    const buttons = [...this.gridTarget.querySelectorAll(".sound-download-btn")]
-    if (!buttons.length) return
-    caches.open("plantscope-audio-v1").then(async cache => {
-      for (const btn of buttons) {
-        const file = btn.dataset.file
-        if (file && await cache.match(file).catch(() => null)) {
-          btn.textContent = "✓"
-          btn.title = "Saved offline"
-        }
-      }
-    }).catch(() => {})
-  }
-
-  async downloadSound(event) {
-    event.stopPropagation()
-    const btn = event.currentTarget
-    const file = btn.dataset.file
-    if (!file || btn.dataset.busy) return
-    btn.dataset.busy = "1"
-    const prev = btn.textContent
-    btn.textContent = "…"
-    try {
-      if (!("caches" in window)) throw new Error("no cache")
-      const cache = await caches.open("plantscope-audio-v1")
-      const existing = await cache.match(file).catch(() => null)
-      if (!existing) {
-        const res = await fetch(file, { mode: "no-cors" })
-        await cache.put(file, res)
-      }
-      btn.textContent = "✓"
-      btn.title = "Saved offline"
-    } catch {
-      btn.textContent = prev
-      btn.title = "Couldn't save offline"
-    } finally {
-      delete btn.dataset.busy
-    }
   }
 
   togglePlay(event) {
@@ -214,4 +172,28 @@ function formatDistance(km) {
   if (km < 1) return "<1 km"
   if (km < 10) return `${km.toFixed(1)} km`
   return `${Math.round(km).toLocaleString()} km`
+}
+
+function formatType(type) {
+  const raw = String(type || "").trim()
+  if (!raw) return "Recording"
+  return raw.split(/[,/]+/).map(part => {
+    const t = part.trim()
+    return t ? t.split(/\s+/).map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(" ") : ""
+  }).filter(Boolean).join(" · ")
+}
+
+function roughLocation(rec) {
+  const parts = String(rec.loc || "").split(",").map(s => s.trim()).filter(Boolean)
+  if (parts.length >= 2) return parts.slice(-2).join(", ")
+  return rec.cnt || parts[0] || ""
+}
+
+function formatDate(dateStr) {
+  if (!dateStr) return ""
+  const m = String(dateStr).match(/^(\d{4})-(\d{1,2})-(\d{1,2})/)
+  if (!m) return String(dateStr)
+  const d = new Date(+m[1], +m[2] - 1, +m[3])
+  if (isNaN(d)) return String(dateStr)
+  return d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })
 }

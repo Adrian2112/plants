@@ -39,6 +39,30 @@ export async function getHistogram(taxonId, termId, termValueId, { lat, lng, rad
   return data.results.month_of_year
 }
 
+const ANNOTATION_LABELS = {
+  "1|2": "Adult", "1|3": "Teneral", "1|4": "Pupa", "1|5": "Nymph",
+  "1|6": "Larva", "1|7": "Egg", "1|8": "Juvenile", "1|16": "Subadult",
+  "9|10": "Male", "9|11": "Female",
+  "12|13": "Flowering", "12|14": "Fruiting", "12|15": "Budding",
+  "36|37": "Leaf Buds", "36|38": "Green Leaves", "36|39": "Colored Leaves", "36|40": "No Leaves",
+}
+
+function observationAnnotationLabels(obs) {
+  const labels = []
+  for (const a of (obs.annotations || [])) {
+    let attr = a.controlled_attribute_id ?? a.term_id
+    let val = a.controlled_value_id ?? a.term_value_id
+    if ((attr == null || val == null) && typeof a.concatenated_attr_val === "string") {
+      const [x, y] = a.concatenated_attr_val.split("|")
+      attr = attr ?? x
+      val = val ?? y
+    }
+    const label = ANNOTATION_LABELS[`${attr}|${val}`]
+    if (label && !labels.includes(label)) labels.push(label)
+  }
+  return labels
+}
+
 export async function getObservationPhotos(taxonId, { termId, termValueId, page = 1, perPage = 30, lat, lng, radius, userLogin, qualityGrade = "research" } = {}) {
   let url = `${BASE}/observations?taxon_id=${taxonId}&photos=true&per_page=${perPage}&page=${page}&order_by=votes`
   if (qualityGrade) url += `&quality_grade=${qualityGrade}`
@@ -49,6 +73,7 @@ export async function getObservationPhotos(taxonId, { termId, termValueId, page 
   const data = await apiFetch(url)
   const photos = []
   for (const obs of data.results) {
+    const annotations = observationAnnotationLabels(obs)
     for (const p of obs.photos || []) {
       photos.push({
         id: p.id,
@@ -60,6 +85,7 @@ export async function getObservationPhotos(taxonId, { termId, termValueId, page 
         observer: obs.user?.login,
         date: obs.observed_on,
         place: obs.place_guess || null,
+        annotations,
       })
     }
   }
@@ -150,15 +176,6 @@ export async function getNearbySpecies({ lat, lng, radius, locale = "en" } = {})
   return sorted
 }
 
-// Rare/notable birds nearby: iNat Aves species_counts sorted by fewest
-// observations in the area. Cached for 24h like other Field Guide data.
-export async function getRareNearbyBirds({ lat, lng, radius, locale = "en", perPage = 30 } = {}) {
-  if (lat == null || lng == null) return []
-  const url = `${BASE}/observations/species_counts?per_page=${perPage}&locale=${locale}&lat=${r2(lat)}&lng=${r2(lng)}&radius=${radius ?? 50}&taxon_id=3&order_by=count&order=asc`
-  const data = await apiFetch(url)
-  return data.results || []
-}
-
 // Other species commonly misidentified as this species, from iNaturalist
 // actual identification disagreements, scoped to the area when available.
 export async function getSimilarSpecies(taxon, { lat, lng, radius, limit = 4 } = {}) {
@@ -175,9 +192,10 @@ export async function getSimilarSpecies(taxon, { lat, lng, radius, limit = 4 } =
   return results.slice(0, limit)
 }
 
-export async function getNearbySpeciesForMonth({ lat, lng, radius, month, locale = "en", perPage = 500 } = {}) {
+export async function getNearbySpeciesForMonth({ lat, lng, radius, month, locale = "en", perPage = 500, taxonId } = {}) {
   if (lat == null || lng == null) return []
   let url = `${BASE}/observations/species_counts?per_page=${perPage}&locale=${locale}&lat=${r2(lat)}&lng=${r2(lng)}&radius=${radius ?? 50}&month=${month}`
+  if (taxonId != null) url += `&taxon_id=${taxonId}`
   const data = await apiFetch(url)
   const results = data.results || []
   results.totalResults = data.total_results ?? results.length
@@ -186,10 +204,11 @@ export async function getNearbySpeciesForMonth({ lat, lng, radius, month, locale
 
 // Species observed nearby during a month with a phenology annotation
 // (e.g. Flowering = term 12/13, Fruiting = 12/14, Green Leaves = 36/38).
-export async function getPhenologySpecies({ lat, lng, radius, month, termId, termValueId, locale = "en", perPage = 500 } = {}) {
+export async function getPhenologySpecies({ lat, lng, radius, month, termId, termValueId, locale = "en", perPage = 500, taxonId } = {}) {
   if (lat == null || lng == null) return []
   let url = `${BASE}/observations/species_counts?per_page=${perPage}&locale=${locale}&lat=${r2(lat)}&lng=${r2(lng)}&radius=${radius ?? 50}&month=${month}`
   if (termId != null) url += `&term_id=${termId}&term_value_id=${termValueId}`
+  if (taxonId != null) url += `&taxon_id=${taxonId}`
   const data = await apiFetch(url)
   const results = data.results || []
   results.totalResults = data.total_results ?? results.length

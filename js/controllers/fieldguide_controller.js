@@ -1,5 +1,5 @@
 import { Controller } from "@hotwired/stimulus"
-import { getNearbySpecies, getNearbySpeciesForMonth, getUserSpecies, getUserSpeciesGlobal, getUserObservationDates, getHistogram, getObservationPhotos, getRecentObservations, pickDiversePhotos, getRareNearbyBirds } from "../services/inat_api.js"
+import { getNearbySpecies, getNearbySpeciesForMonth, getUserSpecies, getUserSpeciesGlobal, getLocalizedName, getHistogram, getObservationPhotos, getRecentObservations, pickDiversePhotos } from "../services/inat_api.js"
 import { getActiveCoords, getLocationName, onLocationChange, setActiveLocation } from "../services/location_service.js"
 import { getUsername, getPrimaryLanguage, getSecondaryLanguage, LANGUAGES } from "../services/settings_service.js"
 import { getDisplayName, getFiltersForTaxon } from "../services/taxon_filters.js"
@@ -21,11 +21,10 @@ export default class extends Controller {
   static targets = [
     "tabs", "contents",
     "filterLabel", "seasonLabel", "sortLabel",
-    "rarePanel", "rareBadge", "rareList",
     "search", "locationName", "radiusBadge",
     "totalSeen", "totalUnseen", "totalTotal",
     "sheet", "sheetBackdrop", "sheetThumb", "sheetName", "sheetSecondary", "sheetSci", "sheetObs",
-    "sheetBadges", "sheetMapContainer", "sheetChart", "sheetLink", "sheetMerlin", "sheetLightbox", "sheetLightboxImg", "sheetLightboxCaption", "sheetLightboxInfo",
+    "sheetBadges", "sheetMapContainer", "sheetChart", "sheetLink", "sheetMerlin", "sheetLightbox", "sheetLightboxImg", "sheetLightboxCaption", "sheetLightboxInfo", "sheetLightboxAnnotation",
     "areaPicker", "areaMap",
   ]
 
@@ -42,7 +41,6 @@ export default class extends Controller {
     this.inSeasonIds   = new Set()
     this.soonIds       = new Set()
     this.seenIds       = new Set()
-    this.seenDates     = {}
     this.secondaryNames = {}
     this.activeTab    = null
     this.sheetMapInst = null
@@ -52,7 +50,6 @@ export default class extends Controller {
     this.L            = null
     this.searchQuery  = ""
     this.pendingRadius = this.radiusValue
-
     this.sheetPhotoZoom = new PhotoZoom(this.sheetLightboxTarget, this.sheetLightboxImgTarget, {
       onSwipe: (dir) => dir > 0 ? this.nextSheetPhoto() : this.prevSheetPhoto(),
       onTap: () => this.nextSheetPhoto(),
@@ -97,7 +94,6 @@ export default class extends Controller {
   // ─── Data loading ──────────────────────────────────────────────────────────
 
   showNoLocation() {
-    if (this.hasRarePanelTarget) this.rarePanelTarget.hidden = true
     this.tabsTarget.innerHTML = ""
     this.contentsTarget.innerHTML = `
       <div style="padding:2.5rem 1rem;text-align:center;color:var(--text-muted);">
@@ -144,13 +140,12 @@ export default class extends Controller {
     this.showLoading()
 
     try {
-      const [all, thisMonth, nextMonth, seenData, secondaryData, datesData, recentData, globalSeenData] = await Promise.all([
+      const [all, thisMonth, nextMonth, seenData, secondaryData, recentData, globalSeenData] = await Promise.all([
         getNearbySpecies({ lat, lng, radius, locale }),
         getNearbySpeciesForMonth({ lat, lng, radius, locale, month }),
         getNearbySpeciesForMonth({ lat, lng, radius, locale, month: nextMo }),
         username ? getUserSpecies(username, { lat, lng, radius, locale }).catch(() => []) : Promise.resolve([]),
         secondaryLocale ? getNearbySpecies({ lat, lng, radius, locale: secondaryLocale }).catch(() => []) : Promise.resolve([]),
-        username ? getUserObservationDates(username).catch(() => ({})) : Promise.resolve({}),
         username ? getRecentObservations({ userLogin: username }).catch(() => []) : Promise.resolve([]),
         username ? getUserSpeciesGlobal(username, { locale }).catch(() => []) : Promise.resolve([]),
       ])
@@ -166,7 +161,6 @@ export default class extends Controller {
       const globalIds = globalSeenData.map(e => e.taxon?.id).filter(Boolean)
       this.seenIds        = new Set(globalIds.length ? globalIds : seenData.map(e => e.taxon?.id).filter(Boolean))
       this.secondaryNames = Object.fromEntries(secondaryData.map(e => [e.taxon.id, e.taxon.preferred_common_name || ""]))
-      this.seenDates      = datesData
 
       // Recent uploads: dedupe by taxon (API is newest-first, so the
       // first occurrence per species is its most recent observation).
@@ -189,7 +183,7 @@ export default class extends Controller {
       }
 
       this.render()
-      this.loadRareBirds(lat, lng, radius, locale)
+      if (secondaryLocale) this.fillRecentSecondaryNames(secondaryLocale)
     } catch {
       this.loadSignature = null // allow a later location change to retry
       this.showError()
@@ -251,64 +245,6 @@ export default class extends Controller {
     if (this.hasTotalTotalTarget)  this.totalTotalTarget.textContent  = total.toLocaleString()
   }
 
-  async loadRareBirds(lat, lng, radius, locale) {
-    if (!this.hasRarePanelTarget) return
-    try {
-      const results = await getRareNearbyBirds({ lat, lng, radius, locale })
-      const rare = results.filter(r => r.taxon && r.count >= 1 && r.count <= 3)
-      const unseen = rare.filter(r => !this.seenIds.has(r.taxon.id))
-      const list = (unseen.length ? unseen : rare).slice(0, 5)
-      if (!list.length) { this.rarePanelTarget.hidden = true; return }
-      this.rareBadgeTarget.textContent = `${list.length} species`
-      this.rareListTarget.innerHTML = list.map(({ count, taxon }) => {
-        const name      = taxon.preferred_common_name || taxon.name
-        const photo     = taxon.default_photo?.square_url || ""
-        const iconic    = taxon.iconic_taxon_name || ""
-        const seen      = this.seenIds.has(taxon.id)
-        const inSeason  = this.inSeasonIds.has(taxon.id)
-        const soon      = this.soonIds.has(taxon.id)
-        const secondary = this.secondaryNames[taxon.id] || ""
-        const lastSeen  = seen ? (this.seenDates[taxon.id] || "") : ""
-        const pill = inSeason
-          ? `<span class="dex-season-pill is-inseason">🌱 In season</span>`
-          : soon ? `<span class="dex-season-pill is-soon">🔜 Coming soon</span>` : ""
-        return `
-          <a class="panel-block dex-block ${seen ? "is-seen" : ""}"
-             href="#"
-             data-action="click->fieldguide#openSheet"
-             data-taxon-id="${taxon.id}"
-             data-taxon-name="${name}"
-             data-taxon-sci="${taxon.name}"
-             data-taxon-count="${count}"
-             data-taxon-photo="${photo}"
-             data-taxon-seen="${seen}"
-             data-taxon-inseason="${inSeason}"
-             data-taxon-soon="${soon}"
-             data-taxon-secondary="${secondary}"
-             data-taxon-last-seen="${lastSeen}"
-             data-taxon-group="${getDisplayName(iconic)}"
-             data-taxon-iconic="${iconic}">
-            <div class="dex-block-thumb">
-              ${photo ? `<img src="${photo}" alt="${name}" loading="lazy">` : `<span style="font-size:1.4rem;">🦜</span>`}
-              ${seen ? `<span class="dex-seen-dot"></span>` : ""}
-            </div>
-            <div class="dex-block-body">
-              <div class="dex-block-name">${name}</div>
-              ${secondary ? `<div class="bookmark-secondary">${secondary}</div>` : ""}
-              <div class="dex-block-sci">${taxon.name}</div>
-              <div class="dex-block-footer">
-                <span class="dex-block-meta">${count} obs nearby</span>
-                ${pill}
-              </div>
-            </div>
-          </a>`
-      }).join("")
-      this.rarePanelTarget.hidden = false
-    } catch {
-      this.rarePanelTarget.hidden = true
-    }
-  }
-
   renderPanel(filtered) {
     // Group by iconic taxon display name
     const groups = {}
@@ -323,7 +259,9 @@ export default class extends Controller {
       if (!names.includes(g)) names.push(g)
     }
 
-    if (!names.length && !this.recentObs.length) {
+    const hasRecentTab = !!getUsername()
+
+    if (!names.length && !(hasRecentTab && this.recentObs.length)) {
       this.tabsTarget.innerHTML = ""
       this.contentsTarget.innerHTML = `
         <div style="padding:2rem 1rem;text-align:center;color:var(--text-muted);">
@@ -332,7 +270,9 @@ export default class extends Controller {
       return
     }
 
-    if (!this.activeTab || (this.activeTab !== "Recent" && !groups[this.activeTab])) this.activeTab = "Recent"
+    if (!this.activeTab || ((this.activeTab !== "Recent" || !hasRecentTab) && !groups[this.activeTab])) {
+      this.activeTab = (hasRecentTab && this.recentObs.length) ? "Recent" : names[0]
+    }
 
     const recentTab = `
         <a class="${this.activeTab === "Recent" ? "is-active" : ""}" data-tab="Recent"
@@ -341,7 +281,7 @@ export default class extends Controller {
           <span class="dex-tab-badge">${this.recentObs.length}</span>
         </a>`
 
-    this.tabsTarget.innerHTML = recentTab + names.map(g => {
+    this.tabsTarget.innerHTML = (hasRecentTab ? recentTab : "") + names.map(g => {
       const seenCount = groups[g].filter(({ taxon }) => this.seenIds.has(taxon.id)).length
       return `
         <a class="${g === this.activeTab ? "is-active" : ""}" data-tab="${g}"
@@ -359,11 +299,35 @@ export default class extends Controller {
       <div class="dex-tab-content ${this.activeTab === "Recent" ? "is-active" : ""}" data-content="Recent">
         ${this.activeTab === "Recent" ? this.renderRecentItems() : ""}
       </div>`
-    this.contentsTarget.innerHTML = recentContent + names.map(g => `
+    this.contentsTarget.innerHTML = (hasRecentTab ? recentContent : "") + names.map(g => `
       <div class="dex-tab-content ${g === this.activeTab ? "is-active" : ""}" data-content="${g}">
         ${g === this.activeTab ? this.renderItems(groups[g]) : ""}
       </div>`
     ).join("")
+  }
+
+  async fillRecentSecondaryNames(secondaryLocale) {
+    const missing = [...new Set(
+      this.recentObs.map(o => o.taxon.id).filter(id => !this.secondaryNames[id])
+    )].slice(0, 30)
+    if (!missing.length) return
+    let next = 0
+    const worker = async () => {
+      while (next < missing.length) {
+        const id = missing[next++]
+        try {
+          const name = await getLocalizedName(id, secondaryLocale)
+          if (name) this.secondaryNames[id] = name
+        } catch { /* ignore */ }
+      }
+    }
+    await Promise.all([worker(), worker(), worker()])
+    if (this.activeTab === "Recent") {
+      const panel = this.contentsTarget.querySelector('[data-content="Recent"]')
+      if (panel && panel.classList.contains("is-active")) {
+        panel.innerHTML = this.renderRecentItems()
+          }
+    }
   }
 
   renderRecentItems() {
@@ -393,7 +357,6 @@ export default class extends Controller {
       const small       = square ? square.replace("square", "small") : ""
       const icon        = TAB_ICONS[getDisplayName(taxon.iconic_taxon_name)] || "🌍"
       const secondary   = this.secondaryNames[taxon.id] || ""
-      const lastSeen    = seen ? (this.seenDates[taxon.id] || "") : ""
       const meta        = [date ? `🆕 ${formatDate(date)}` : "", place].filter(Boolean).join(" · ")
       return `
         <a class="panel-block dex-block ${seen ? "is-seen" : ""}"
@@ -408,7 +371,6 @@ export default class extends Controller {
            data-taxon-inseason="${inSeason}"
            data-taxon-soon="${soon}"
            data-taxon-secondary="${secondary}"
-           data-taxon-last-seen="${lastSeen}"
            data-taxon-group="${getDisplayName(taxon.iconic_taxon_name)}"
            data-taxon-iconic="${taxon.iconic_taxon_name || ""}">
           <div class="dex-block-thumb">
@@ -418,7 +380,7 @@ export default class extends Controller {
             ${seen ? `<span class="dex-seen-dot"></span>` : ""}
           </div>
           <div class="dex-block-body">
-            <div class="dex-block-name">${name}</div>
+            <div class="dex-block-name">${name}${seen ? `<span class="dex-seen-check" aria-label="Seen">✓</span>` : ""}</div>
             ${secondary ? `<div class="bookmark-secondary">${secondary}</div>` : ""}
             <div class="dex-block-sci">${taxon.name}</div>
             <div class="dex-block-footer">
@@ -441,17 +403,12 @@ export default class extends Controller {
       const photo         = taxon.default_photo?.square_url || ""
       const icon          = TAB_ICONS[getDisplayName(taxon.iconic_taxon_name)] || "🌍"
       const secondary     = secondaryLocale ? (this.secondaryNames[taxon.id] || "") : ""
-      const lastSeen      = seen ? (this.seenDates[taxon.id] || "") : ""
 
       const seasonPill = inSeason
         ? `<span class="dex-season-pill is-inseason">🌱 In season</span>`
         : soon
         ? `<span class="dex-season-pill is-soon">🔜 Coming soon</span>`
         : `<span class="dex-season-pill">❄ Off season</span>`
-
-      const seenLabel = seen
-        ? `<span class="dex-seen-label">Seen ✓${lastSeen ? ` · ${formatDate(lastSeen)}` : ""}</span>`
-        : ""
 
       return `
         <a class="panel-block dex-block ${seen ? "is-seen" : ""} ${soon && !inSeason ? "is-soon" : ""}"
@@ -466,7 +423,6 @@ export default class extends Controller {
            data-taxon-inseason="${inSeason}"
            data-taxon-soon="${soon}"
            data-taxon-secondary="${secondary}"
-           data-taxon-last-seen="${lastSeen}"
            data-taxon-group="${getDisplayName(taxon.iconic_taxon_name)}"
            data-taxon-iconic="${taxon.iconic_taxon_name || ""}">
           <div class="dex-block-thumb">
@@ -476,13 +432,12 @@ export default class extends Controller {
             ${seen ? `<span class="dex-seen-dot"></span>` : ""}
           </div>
           <div class="dex-block-body">
-            <div class="dex-block-name">${name}</div>
+            <div class="dex-block-name">${name}${seen ? `<span class="dex-seen-check" aria-label="Seen">✓</span>` : ""}</div>
             ${secondary ? `<div class="bookmark-secondary">${secondary}</div>` : ""}
             <div class="dex-block-sci">${taxon.name}</div>
             <div class="dex-block-footer">
               <span class="dex-block-meta">${count.toLocaleString()} obs</span>
               ${seasonPill}
-              ${seenLabel}
             </div>
           </div>
         </a>`
@@ -615,7 +570,7 @@ export default class extends Controller {
   openSheet(e) {
     e.preventDefault()
     const el = e.currentTarget
-    const { taxonId, taxonName, taxonSci, taxonCount, taxonPhoto, taxonSeen, taxonInseason, taxonSoon, taxonSecondary, taxonLastSeen } = el.dataset
+    const { taxonId, taxonName, taxonSci, taxonCount, taxonPhoto, taxonSeen, taxonInseason, taxonSoon, taxonSecondary } = el.dataset
     const seen     = taxonSeen === "true"
     const inSeason = taxonInseason === "true"
     const soon     = taxonSoon === "true"
@@ -641,7 +596,7 @@ export default class extends Controller {
       : `<span class="dex-sheet-badge" style="background:rgba(96,125,139,.12);color:#90a4ae;border-color:rgba(96,125,139,.3);">❄ Off season</span>`
 
     const seenBadge = seen
-      ? `<span class="dex-sheet-badge is-seen">✓ ${taxonLastSeen ? `Last seen ${formatDate(taxonLastSeen)}` : "Seen"}</span>`
+      ? `<span class="dex-sheet-badge is-seen">✓ Seen</span>`
       : ""
 
     this.sheetBadgesTarget.innerHTML = `${seenBadge}${seasonBadge}`
@@ -678,6 +633,7 @@ export default class extends Controller {
     this.sheetPhotoZoom?.reset()
     this.sheetLightboxImgTarget.removeAttribute("src")
     this.sheetLightboxInfoTarget.innerHTML = ""
+    this.sheetLightboxAnnotationTarget.hidden = true
     this.sheetLightboxCaptionTarget.textContent = "Loading photos…"
     if (this.sheetPhotosLoadedFor !== taxonId) {
       await this.loadSheetPhotoList(taxonId, this.sheetIconic)
@@ -731,6 +687,7 @@ export default class extends Controller {
         label, src, mine: label === "Mine",
         obsId: p.obsId || null, attribution: p.attribution || "",
         date: p.date || "", place: p.place || "", observer: p.observer || "",
+        annotations: p.annotations || [],
       })
     }
     for (const p of pickDiversePhotos(mine.photos || [], 12)) pushPhoto("Mine", p)
@@ -756,6 +713,9 @@ export default class extends Controller {
     this.sheetPhotoZoom?.reset()
     this.sheetLightboxImgTarget.src = photo.src.replace("square", "large")
     this.sheetLightboxCaptionTarget.textContent = `${photo.label} · ${this.sheetPhotoIndex + 1} of ${list.length}`
+    const annotations = photo.annotations || []
+    this.sheetLightboxAnnotationTarget.textContent = annotations.length ? `🏷 ${annotations.join(" · ")}` : ""
+    this.sheetLightboxAnnotationTarget.hidden = !annotations.length
     // Same info as the full taxon-page lightbox: attribution, date,
     // place, observer, and a link to the observation.
     const esc = (s) => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]))

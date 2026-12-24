@@ -120,12 +120,30 @@
           <button class="season-today-btn" type="button" data-action="click->seasons#resetMonth">This month</button>
         </div>
 
+        <div class="season-type-pills" data-seasons-target="typePills"></div>
+
         <div class="season-summary" data-seasons-target="summary"></div>
 
         <div class="season-list-head">
           <h2 class="season-results-title" data-seasons-target="resultsTitle">Seasons</h2>
         </div>
         <div class="season-results" data-seasons-target="results"></div>
+
+        <!-- Quick view species sheet -->
+        <div class="season-qv-backdrop" data-seasons-target="qvBackdrop" data-action="click->seasons#closeQuickView" hidden></div>
+        <section class="season-qv" data-seasons-target="qv" role="dialog" aria-modal="true" aria-labelledby="seasonQvName" hidden>
+          <div class="season-qv-thumb" data-seasons-target="qvThumb"></div>
+          <div class="season-qv-info">
+            <div class="season-qv-name" id="seasonQvName" data-seasons-target="qvName"></div>
+            <div class="season-qv-secondary" data-seasons-target="qvSecondary" style="display:none;"></div>
+            <div class="season-qv-sci" data-seasons-target="qvSci"></div>
+            <div class="season-qv-meta" data-seasons-target="qvMeta"></div>
+          </div>
+          <div class="season-qv-actions">
+            <a class="button is-success" data-seasons-target="qvFull" href="#">View full species page →</a>
+            <button class="button" type="button" data-action="click->seasons#closeQuickView">Close</button>
+          </div>
+        </section>
       </div>
 
     </div>

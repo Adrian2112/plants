@@ -1,38 +1,70 @@
 import { Controller } from "@hotwired/stimulus"
-import { getNearbySpeciesForMonth, getPhenologySpecies } from "../services/inat_api.js"
+import { getNearbySpeciesForMonth, getPhenologySpecies, searchTaxa } from "../services/inat_api.js"
+import { getBirdVocalizationsNearby } from "../services/xeno_canto_api.js"
 import { getActiveCoords, getLocationName, onLocationChange } from "../services/location_service.js"
-import { getPrimaryLanguage } from "../services/settings_service.js"
+import { getPrimaryLanguage, getSecondaryLanguage, getXenoCantoApiKey } from "../services/settings_service.js"
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
 
-const CATEGORIES = [
-  { key: "all",            label: "All species",   icon: "🌿" },
-  { key: "flowering",      label: "Flowering",     icon: "🌼", termId: 12, termValueId: 13 },
-  { key: "fruiting",       label: "Fruiting",      icon: "🍓", termId: 12, termValueId: 14 },
-  { key: "budding",        label: "Budding",       icon: "🌱", termId: 12, termValueId: 15 },
-  { key: "green-leaves",   label: "Green Leaves",  icon: "🍃", termId: 36, termValueId: 38 },
+const TYPES = [
+  { key: "plants",     label: "Plants",     icon: "🌿", taxonId: 47126 },
+  { key: "birds",      label: "Birds",      icon: "🐦", taxonId: 3 },
+  { key: "insects",    label: "Insects",    icon: "🦋", taxonId: 47158 },
+  { key: "mammals",    label: "Mammals",    icon: "🦊", taxonId: 40151 },
+  { key: "reptiles",   label: "Reptiles",   icon: "🦎", taxonId: 26036 },
+  { key: "amphibians", label: "Amphibians", icon: "🐸", taxonId: 20978 },
+  { key: "fish",       label: "Fish",       icon: "🐟", taxonId: 47178 },
+  { key: "arachnids",  label: "Arachnids",  icon: "🕷", taxonId: 47119 },
+  { key: "fungi",      label: "Fungi",      icon: "🍄", taxonId: 47170 },
+  { key: "mollusks",   label: "Mollusks",   icon: "🐚", taxonId: 47115 },
+]
+
+const PHENOLOGY_CATEGORIES = [
+  { key: "flowering",      label: "Flowering",      icon: "🌼", termId: 12, termValueId: 13 },
+  { key: "fruiting",       label: "Fruiting",       icon: "🍓", termId: 12, termValueId: 14 },
+  { key: "budding",        label: "Budding",        icon: "🌱", termId: 12, termValueId: 15 },
+  { key: "green-leaves",   label: "Green Leaves",   icon: "🍃", termId: 36, termValueId: 38 },
   { key: "colored-leaves", label: "Colored Leaves", icon: "🍂", termId: 36, termValueId: 39 },
-  { key: "leaf-buds",      label: "Leaf Buds",     icon: "🌿", termId: 36, termValueId: 37 },
-  { key: "no-leaves",      label: "No Leaves",     icon: "🪵", termId: 36, termValueId: 40 },
+  { key: "leaf-buds",      label: "Leaf Buds",      icon: "🌿", termId: 36, termValueId: 37 },
+  { key: "no-leaves",      label: "No Leaves",      icon: "🪵", termId: 36, termValueId: 40 },
+]
+
+const BIRD_CATEGORIES = [
+  { key: "singing", label: "Singing", icon: "🎵", xcKey: "song" },
+  { key: "calling", label: "Calling", icon: "📣", xcKey: "call" },
 ]
 
 export default class extends Controller {
-  static targets = ["location", "monthLabel", "monthPills", "summary", "resultsTitle", "results"]
+  static targets = ["location", "monthLabel", "monthPills", "typePills", "summary", "resultsTitle", "results", "qv", "qvBackdrop", "qvThumb", "qvName", "qvSecondary", "qvSci", "qvMeta", "qvFull"]
 
   connect() {
     this.month = new Date().getMonth() + 1
+    this.typeKey = "plants"
     this.category = "flowering"
-    this.countsCache = new Map()
+    this.countCache = new Map()
     this.listCache = new Map()
+    this.xcCache = new Map()
+    this.xcInflight = new Map()
+    this.taxonCache = new Map()
+    this.currentCounts = new Map()
+    this.countsContextKey = ""
     this.countsRequest = 0
     this.listRequest = 0
+    this.loadTimer = null
 
     this.cleanupLocation = onLocationChange(() => {
-      this.countsCache.clear()
       this.listCache.clear()
+      this.xcCache.clear()
+      this.currentCounts.clear()
+      this.countsContextKey = ""
       this.renderHeader()
       this.loadAll()
     })
+
+    this.onKeyDown = (e) => {
+      if (e.key === "Escape" && this.hasQvTarget && !this.qvTarget.hidden) this.closeQuickView()
+    }
+    document.addEventListener("keydown", this.onKeyDown)
 
     this.renderHeader()
     this.loadAll()
@@ -40,6 +72,41 @@ export default class extends Controller {
 
   disconnect() {
     this.cleanupLocation?.()
+    document.removeEventListener("keydown", this.onKeyDown)
+    clearTimeout(this.loadTimer)
+  }
+
+  openQuickView(event) {
+    const d = event.currentTarget.dataset
+    const photo = d.photo || ""
+    this.qvThumbTarget.innerHTML = photo
+      ? `<img src="${photo}" alt="${d.name || ""}" loading="lazy">`
+      : `<span style="font-size:1.8rem;">${d.icon || "🌿"}</span>`
+    this.qvNameTarget.textContent = d.name || ""
+    this.qvSecondaryTarget.textContent = d.secondary || ""
+    this.qvSecondaryTarget.style.display = d.secondary ? "" : "none"
+    this.qvSciTarget.textContent = d.sci || ""
+    this.qvMetaTarget.textContent = d.meta || ""
+    this.qvFullTarget.href = `taxon.html?taxon_id=${encodeURIComponent(d.taxonId || "")}`
+    this.qvTarget.hidden = false
+    this.qvBackdropTarget.hidden = false
+    this.qvFullTarget.focus({ preventScroll: true })
+  }
+
+  closeQuickView() {
+    if (!this.hasQvTarget) return
+    this.qvTarget.hidden = true
+    this.qvBackdropTarget.hidden = true
+  }
+
+  currentType() {
+    return TYPES.find(t => t.key === this.typeKey) || TYPES[0]
+  }
+
+  categoriesForType(type) {
+    if (type.key === "plants") return PHENOLOGY_CATEGORIES
+    if (type.key === "birds") return BIRD_CATEGORIES
+    return [{ key: "all", label: `All ${type.label.toLowerCase()}`, icon: type.icon, single: true }]
   }
 
   renderHeader() {
@@ -54,6 +121,17 @@ export default class extends Controller {
           data-action="click->seasons#selectMonth" data-month="${num}">${m.slice(0, 3)}</button>`
       }).join("")
     }
+    if (this.hasTypePillsTarget) {
+      this.typePillsTarget.innerHTML = TYPES.map(t =>
+        `<button type="button" class="season-type-pill ${t.key === this.typeKey ? "is-active" : ""}"
+          data-action="click->seasons#selectType" data-type="${t.key}">${t.icon} ${t.label}</button>`
+      ).join("")
+    }
+  }
+
+  scheduleLoadAll() {
+    clearTimeout(this.loadTimer)
+    this.loadTimer = setTimeout(() => this.loadAll(), 200)
   }
 
   selectMonth(event) {
@@ -61,19 +139,29 @@ export default class extends Controller {
     if (m === this.month) return
     this.month = m
     this.renderHeader()
-    this.loadAll()
+    this.scheduleLoadAll()
+  }
+
+  selectType(event) {
+    const key = event.currentTarget.dataset.type
+    if (!key || key === this.typeKey) return
+    this.typeKey = key
+    const type = this.currentType()
+    this.category = type.key === "birds" ? "singing" : type.key === "plants" ? "flowering" : "all"
+    this.renderHeader()
+    this.scheduleLoadAll()
   }
 
   prevMonth() {
     this.month = this.month === 1 ? 12 : this.month - 1
     this.renderHeader()
-    this.loadAll()
+    this.scheduleLoadAll()
   }
 
   nextMonth() {
     this.month = this.month === 12 ? 1 : this.month + 1
     this.renderHeader()
-    this.loadAll()
+    this.scheduleLoadAll()
   }
 
   resetMonth() {
@@ -81,14 +169,14 @@ export default class extends Controller {
     if (this.month === current) return
     this.month = current
     this.renderHeader()
-    this.loadAll()
+    this.scheduleLoadAll()
   }
 
   selectCategory(event) {
     const key = event.currentTarget.dataset.category
     if (!key || key === this.category) return
     this.category = key
-    this.renderSummary(this._lastCounts)
+    this.renderSummary([...this.currentCounts.entries()].map(([k, count]) => ({ key: k, count })))
     this.loadList()
   }
 
@@ -101,6 +189,8 @@ export default class extends Controller {
       radius: coords.radius ?? 50,
       month: this.month,
       locale: getPrimaryLanguage(),
+      taxonId: this.currentType().taxonId,
+      typeKey: this.typeKey,
     }
   }
 
@@ -116,7 +206,7 @@ export default class extends Controller {
 
   renderNoLocation() {
     if (this.hasLocationTarget) this.locationTarget.textContent = "No location set"
-    if (this.hasSummaryTarget) this.summaryTarget.innerHTML = ""
+    if (this.hasSummaryTarget) { this.summaryTarget.innerHTML = ""; this.summaryTarget.style.display = "none" }
     if (this.hasResultsTitleTarget) this.resultsTitleTarget.textContent = "Seasons"
     if (this.hasResultsTarget) {
       this.resultsTarget.innerHTML = `
@@ -127,45 +217,99 @@ export default class extends Controller {
     }
   }
 
+  getXcData(ctx) {
+    const key = [ctx.lat, ctx.lng, ctx.month].join("|")
+    if (this.xcCache.has(key)) return Promise.resolve(this.xcCache.get(key))
+    if (this.xcInflight.has(key)) return this.xcInflight.get(key)
+    const promise = getBirdVocalizationsNearby({ lat: ctx.lat, lng: ctx.lng, month: ctx.month })
+      .then(data => {
+        this.xcCache.set(key, data)
+        this.xcInflight.delete(key)
+        return data
+      })
+      .catch(err => {
+        this.xcInflight.delete(key)
+        throw err
+      })
+    this.xcInflight.set(key, promise)
+    return promise
+  }
+
   async loadCounts() {
     const ctx = this.seasonContext()
     if (!ctx) return
-    const key = [ctx.lat, ctx.lng, ctx.radius, ctx.month, ctx.locale].join("|")
-    if (!this.countsCache.has(key)) {
-      this.renderSummary(null)
-      const requestId = ++this.countsRequest
-      try {
-        const counts = await Promise.all(CATEGORIES.map(async (cat) => {
-          try {
-            const results = cat.key === "all"
-              ? await getNearbySpeciesForMonth({ ...ctx, perPage: 1 })
-              : await getPhenologySpecies({ ...ctx, termId: cat.termId, termValueId: cat.termValueId, perPage: 1 })
-            return { key: cat.key, count: results.totalResults ?? results.length }
-          } catch {
-            return { key: cat.key, count: null }
-          }
-        }))
-        this.countsCache.set(key, counts)
-        if (requestId === this.countsRequest) {
-          this._lastCounts = counts
-          this.renderSummary(counts)
-        }
-      } catch {
-        if (requestId === this.countsRequest) this.renderSummary([])
-      }
+    const type = this.currentType()
+    const cats = this.categoriesForType(type)
+
+    if (cats.length <= 1) {
+      if (this.hasSummaryTarget) { this.summaryTarget.innerHTML = ""; this.summaryTarget.style.display = "none" }
       return
     }
-    this._lastCounts = this.countsCache.get(key)
-    this.renderSummary(this._lastCounts)
+
+    const ctxKey = [ctx.lat, ctx.lng, ctx.radius, ctx.month, ctx.locale, type.key].join("|")
+    if (this.countsContextKey !== ctxKey) {
+      this.countsContextKey = ctxKey
+      this.currentCounts = new Map()
+    }
+    const requestId = ++this.countsRequest
+    // Show cached/placeholder values immediately
+    this.renderSummary([...this.currentCounts.entries()].map(([k, count]) => ({ key: k, count })))
+
+    const loadCat = async (cat) => {
+      const cacheKey = `${ctxKey}|${cat.key}`
+      if (this.countCache.has(cacheKey)) {
+        this.currentCounts.set(cat.key, this.countCache.get(cacheKey))
+        return
+      }
+      let count = null
+      try {
+        if (cat.xcKey) {
+          if (getXenoCantoApiKey()) {
+            const xc = await this.getXcData(ctx)
+            count = (xc[cat.xcKey] || []).length
+          }
+        } else {
+          const results = cat.termId
+            ? await getPhenologySpecies({ ...ctx, termId: cat.termId, termValueId: cat.termValueId, perPage: 1 })
+            : await getNearbySpeciesForMonth({ ...ctx, perPage: 1 })
+          count = results.totalResults ?? results.length
+        }
+      } catch {
+        count = null
+      }
+      this.countCache.set(cacheKey, count)
+      this.currentCounts.set(cat.key, count)
+      if (requestId === this.countsRequest) {
+        this.renderSummary([...this.currentCounts.entries()].map(([k, v]) => ({ key: k, count: v })))
+      }
+    }
+
+    // Selected category first; the rest load in the background (max 2 at once)
+    const selected = cats.find(c => c.key === this.category) || cats[0]
+    await loadCat(selected)
+    const rest = cats.filter(c => c.key !== selected.key)
+    const worker = async () => {
+      while (rest.length && requestId === this.countsRequest) {
+        await loadCat(rest.shift())
+      }
+    }
+    Promise.all([worker(), worker()]).catch(() => {})
   }
 
   renderSummary(counts) {
     if (!this.hasSummaryTarget) return
+    const cats = this.categoriesForType(this.currentType())
+    if (cats.length <= 1) {
+      this.summaryTarget.innerHTML = ""
+      this.summaryTarget.style.display = "none"
+      return
+    }
+    this.summaryTarget.style.display = ""
     const byKey = new Map((counts || []).map(c => [c.key, c.count]))
-    this.summaryTarget.innerHTML = CATEGORIES.map(cat => {
+    this.summaryTarget.innerHTML = cats.map(cat => {
       const count = byKey.get(cat.key)
       const active = cat.key === this.category ? "is-active" : ""
-      const countText = counts == null ? "…" : (count == null ? "—" : count.toLocaleString())
+      const countText = count === undefined ? "…" : count === null ? "—" : count.toLocaleString()
       return `
         <button type="button" class="season-card ${active}" data-action="click->seasons#selectCategory" data-category="${cat.key}">
           <span class="season-card-icon">${cat.icon}</span>
@@ -175,11 +319,54 @@ export default class extends Controller {
     }).join("")
   }
 
+  async resolveXcTaxon(sciName, locale) {
+    const key = `${sciName.toLowerCase()}|${locale}`
+    if (this.taxonCache.has(key)) return this.taxonCache.get(key)
+    try {
+      const results = await searchTaxa(sciName, locale)
+      if (!results.length) { this.taxonCache.set(key, null); return null }
+      const t = results.find(r => String(r.name || "").toLowerCase() === sciName.toLowerCase()) || results[0]
+      this.taxonCache.set(key, t)
+      return t
+    } catch {
+      return null
+    }
+  }
+
+  async resolveOneXc(s, locale, secondaryLocale) {
+    const t = await this.resolveXcTaxon(s.sciName, locale)
+    if (!t) return null
+    let secondary = ""
+    if (secondaryLocale) {
+      const sec = await this.resolveXcTaxon(s.sciName, secondaryLocale)
+      secondary = sec?.preferred_common_name || ""
+    }
+    return { taxon: t, count: s.count, secondaryName: secondary }
+  }
+
+  async resolveXcSpecies(species, locale, secondaryLocale) {
+    const top = species.slice(0, 12)
+    const resolved = new Array(top.length).fill(null)
+    let next = 0
+    const worker = async () => {
+      while (next < top.length) {
+        const i = next++
+        resolved[i] = await this.resolveOneXc(top[i], locale, secondaryLocale)
+      }
+    }
+    await Promise.all([worker(), worker(), worker()])
+    return resolved.filter(Boolean)
+  }
+
   async loadList() {
     const ctx = this.seasonContext()
     if (!ctx) return
+    const type = this.currentType()
+    const cats = this.categoriesForType(type)
+    if (!cats.some(c => c.key === this.category)) this.category = cats[0].key
     const category = this.category
-    const key = [ctx.lat, ctx.lng, ctx.radius, ctx.month, category, ctx.locale].join("|")
+    const cat = cats.find(c => c.key === category)
+    const key = [ctx.lat, ctx.lng, ctx.radius, ctx.month, category, ctx.locale, type.key].join("|")
     const requestId = ++this.listRequest
 
     let data = this.listCache.get(key)
@@ -188,18 +375,40 @@ export default class extends Controller {
         this.resultsTarget.innerHTML = `<div class="season-loading">Loading species…</div>`
       }
       try {
-        const cat = CATEGORIES.find(c => c.key === category)
-        const results = category === "all"
-          ? await getNearbySpeciesForMonth({ ...ctx, perPage: 500 })
-          : await getPhenologySpecies({ ...ctx, termId: cat.termId, termValueId: cat.termValueId, perPage: 500 })
-        data = {
-          results: [...results].sort((a, b) => b.count - a.count),
-          total: results.totalResults ?? results.length,
+        const secondaryLocale = getSecondaryLanguage()
+        if (cat.xcKey) {
+          if (!getXenoCantoApiKey()) {
+            throw new Error("NO_XC_KEY")
+          }
+          const xc = await this.getXcData(ctx)
+          const species = xc[cat.xcKey] || []
+          const cards = await this.resolveXcSpecies(species, ctx.locale, secondaryLocale)
+          data = { results: cards, total: species.length }
+        } else {
+          const fetchFor = (locale) => cat.termId
+            ? getPhenologySpecies({ ...ctx, locale, termId: cat.termId, termValueId: cat.termValueId, perPage: 500 })
+            : getNearbySpeciesForMonth({ ...ctx, locale, perPage: 500 })
+          const [results, secondaryResults] = await Promise.all([
+            fetchFor(ctx.locale),
+            secondaryLocale ? fetchFor(secondaryLocale).catch(() => []) : Promise.resolve([]),
+          ])
+          const secondaryMap = Object.fromEntries((secondaryResults || []).map(({ taxon }) => [taxon.id, taxon.preferred_common_name || ""]))
+          data = {
+            results: [...results].sort((a, b) => b.count - a.count),
+            total: results.totalResults ?? results.length,
+            secondaryMap,
+          }
         }
         this.listCache.set(key, data)
-      } catch {
-        if (requestId === this.listRequest) {
-          if (this.hasResultsTarget) this.resultsTarget.innerHTML = `<div class="season-empty"><p>Could not load seasonal data.</p></div>`
+      } catch (e) {
+        if (requestId !== this.listRequest) return
+        if (e?.message === "NO_XC_KEY") {
+          if (this.hasResultsTitleTarget) this.resultsTitleTarget.innerHTML = `${cat.icon} ${cat.label} in ${MONTHS[ctx.month - 1]}`
+          if (this.hasResultsTarget) {
+            this.resultsTarget.innerHTML = `<div class="season-empty"><p>Add a Xeno-canto API key in <a href="#" data-action="click->settings#open">Settings</a> to see singing and calling birds near you.</p></div>`
+          }
+        } else if (this.hasResultsTarget) {
+          this.resultsTarget.innerHTML = `<div class="season-empty"><p>Could not load seasonal data.</p></div>`
         }
         return
       }
@@ -208,8 +417,10 @@ export default class extends Controller {
     this.renderList(data, ctx.month, category)
   }
 
-  renderList({ results, total }, month, category) {
-    const cat = CATEGORIES.find(c => c.key === category) || CATEGORIES[0]
+  renderList({ results, total, secondaryMap }, month, category) {
+    const cats = this.categoriesForType(this.currentType())
+    const cat = cats.find(c => c.key === category) || cats[0]
+    const isXc = category === "singing" || category === "calling"
     if (this.hasResultsTitleTarget) {
       const countLabel = total > results.length
         ? `${results.length} of ${total.toLocaleString()}`
@@ -222,20 +433,35 @@ export default class extends Controller {
       return
     }
     const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]))
-    this.resultsTarget.innerHTML = `<div class="season-grid">` + results.map(({ count, taxon }) => {
+    this.resultsTarget.innerHTML = `<div class="season-grid">` + results.map((item) => {
+      const { count, taxon } = item
       const name = taxon.preferred_common_name || taxon.name
+      const secondary = item.secondaryName || secondaryMap?.[taxon.id] || ""
       const photo = taxon.default_photo?.square_url || ""
+      const meta = isXc
+        ? `${count.toLocaleString()} recording${count === 1 ? "" : "s"} in ${MONTHS[month - 1]}`
+        : `${count.toLocaleString()} obs in ${MONTHS[month - 1]}`
+      const thumb = photo.replace("square", "small")
       return `
-        <a class="season-species-card" href="taxon.html?taxon_id=${taxon.id}">
+        <button type="button" class="season-species-card"
+          data-action="click->seasons#openQuickView"
+          data-taxon-id="${taxon.id}"
+          data-name="${esc(name)}"
+          data-secondary="${esc(secondary)}"
+          data-sci="${esc(taxon.name)}"
+          data-photo="${esc(thumb)}"
+          data-meta="${esc(meta)}"
+          data-icon="${cat.icon}">
           <div class="season-species-thumb">
-            ${photo ? `<img src="${photo.replace("square", "small")}" alt="${esc(name)}" loading="lazy">` : `<span style="font-size:1.8rem;">🌿</span>`}
+            ${photo ? `<img src="${thumb}" alt="${esc(name)}" loading="lazy">` : `<span style="font-size:1.8rem;">${cat.icon}</span>`}
           </div>
           <div class="season-species-body">
             <div class="season-species-name">${esc(name)}</div>
+            ${secondary ? `<div class="season-species-secondary">${esc(secondary)}</div>` : ""}
             <div class="season-species-sci">${esc(taxon.name)}</div>
-            <div class="season-species-meta">${count.toLocaleString()} obs in ${MONTHS[month - 1]}</div>
+            <div class="season-species-meta">${meta}</div>
           </div>
-        </a>`
+        </button>`
     }).join("") + `</div>`
   }
 }

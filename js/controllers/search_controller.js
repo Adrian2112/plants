@@ -2,7 +2,7 @@ import { Controller } from "@hotwired/stimulus"
 import { parseInput, getUrlParams } from "../lib/url_parser.js"
 import { searchTaxa, getTaxon, getObservation } from "../services/inat_api.js"
 import { getEbirdSciName } from "../services/ebird_api.js"
-import { getPrimaryLanguage } from "../services/settings_service.js"
+import { getPrimaryLanguage, getSecondaryLanguage } from "../services/settings_service.js"
 
 // Fallback for Wikipedia titles iNat search can't match: pull the
 // binomial out of the article summary lead, e.g.
@@ -281,14 +281,20 @@ export default class extends Controller {
 
   async showAutocomplete(query, input = this.activeInput) {
     try {
-      const results = await searchTaxa(query, getPrimaryLanguage())
-      this.renderResults(results, input)
+      const primaryLocale = getPrimaryLanguage()
+      const secondaryLocale = getSecondaryLanguage()
+      const [results, secondary] = await Promise.all([
+        searchTaxa(query, primaryLocale),
+        secondaryLocale ? searchTaxa(query, secondaryLocale).catch(() => []) : Promise.resolve([]),
+      ])
+      const secondaryMap = Object.fromEntries(secondary.map(t => [t.id, t.preferred_common_name || ""]))
+      this.renderResults(results, input, secondaryMap)
     } catch (e) {
       this.showError("Search failed. Please try again.")
     }
   }
 
-  renderResults(results, input = this.activeInput) {
+  renderResults(results, input = this.activeInput, secondaryMap = {}) {
     const resultsEl = this.activeResultsFor(input)
     this.clearError()
     if (!results.length) {
@@ -297,17 +303,21 @@ export default class extends Controller {
       return
     }
 
-    resultsEl.innerHTML = results.map(t => `
+    resultsEl.innerHTML = results.map(t => {
+      const primary = t.preferred_common_name || t.name
+      const secondary = secondaryMap[t.id] || ""
+      return `
       <a class="dropdown-item" data-action="click->search#selectResult" data-taxon-id="${t.id}">
         <div class="is-flex is-align-items-center">
           ${t.default_photo ? `<img src="${t.default_photo.square_url}" class="mr-2" style="width:32px;height:32px;border-radius:4px;object-fit:cover;">` : ""}
           <div>
-            <strong>${t.preferred_common_name || t.name}</strong>
-            <br><small class="has-text-grey">${t.name}</small>
+            <strong>${primary}</strong>
+            ${secondary && secondary !== primary ? `<div class="is-size-7 has-text-grey">${secondary}</div>` : ""}
+            <small class="has-text-grey">${t.name}</small>
           </div>
         </div>
-      </a>
-    `).join("")
+      </a>`
+    }).join("")
     resultsEl.classList.add("is-active")
   }
 

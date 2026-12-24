@@ -503,6 +503,13 @@
   text-overflow: ellipsis;
 }
 
+.dex-seen-check {
+  margin-left: 0.3rem;
+  color: var(--primary-light);
+  font-weight: 800;
+  font-size: 0.8rem;
+}
+
 .dex-block-sci {
   font-size: 0.75rem;
   font-style: italic;
@@ -776,6 +783,21 @@
   border-radius: 999px;
   white-space: nowrap;
 }
+
+.dex-lightbox-annotation {
+  position: absolute;
+  top: 1rem;
+  left: 1rem;
+  z-index: 3;
+  padding: 0.18rem 0.55rem;
+  border-radius: 999px;
+  background: rgba(22, 33, 62, 0.88);
+  border: 1px solid rgba(76, 175, 80, 0.5);
+  color: #a5d6a7;
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+.dex-lightbox-annotation[hidden] { display: none !important; }
 
 .dex-lightbox-info {
   position: absolute;

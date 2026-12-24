@@ -1,18 +1,11 @@
 import { getXenoCantoApiKey } from "./settings_service.js"
+import { fetchJsonCached } from "./cache_service.js"
 
 const BASE = "https://xeno-canto.org/api/3"
 const TTL = 24 * 60 * 60 * 1000
 
-const cache = new Map()
-
 async function apiFetch(url) {
-  const entry = cache.get(url)
-  if (entry && Date.now() - entry.ts < TTL) return entry.data
-  const res = await fetch(url)
-  if (!res.ok) throw new Error(`Xeno-canto API error ${res.status}`)
-  const data = await res.json()
-  cache.set(url, { data, ts: Date.now() })
-  return data
+  return fetchJsonCached(url, TTL)
 }
 
 const QUALITY_RANK = { A: 0, B: 1, C: 2, D: 3, E: 4 }
@@ -93,6 +86,42 @@ export async function getSounds(sciName, coords = null) {
   })
 
   return { recordings }
+}
+
+// Bird vocal activity in a ~3° box around a location for one month.
+// Returns species aggregated by Xeno-canto recording type.
+export async function getBirdVocalizationsNearby({ lat, lng, month, radiusDeg = 1.5 } = {}) {
+  const apiKey = getXenoCantoApiKey()
+  if (!apiKey) throw new Error("Xeno-canto API key not set in Settings.")
+  if (lat == null || lng == null) return { song: [], call: [] }
+  const d = radiusDeg
+  const latMin = Math.max(-90, lat - d).toFixed(4)
+  const latMax = Math.min(90, lat + d).toFixed(4)
+  const lonMin = Math.max(-180, lng - d).toFixed(4)
+  const lonMax = Math.min(180, lng + d).toFixed(4)
+  const query = `box:${latMin},${lonMin},${latMax},${lonMax} month:${month} grp:birds`
+  const data = await apiFetch(queryUrl(query, apiKey))
+  const song = new Map()
+  const call = new Map()
+  const add = (map, rec, sci) => {
+    const key = sci.toLowerCase()
+    let entry = map.get(key)
+    if (!entry) {
+      entry = { sciName: sci, commonName: rec.en || sci, count: 0, latest: "" }
+      map.set(key, entry)
+    }
+    entry.count++
+    if (rec.date && rec.date > entry.latest) entry.latest = rec.date
+  }
+  for (const rec of (data.recordings || [])) {
+    const sci = `${rec.gen || ""} ${rec.sp || ""}`.trim()
+    if (!sci) continue
+    const typeText = String(rec.type || "").toLowerCase()
+    if (/\bsong\b/.test(typeText)) add(song, rec, sci)
+    if (/\bcall\b/.test(typeText)) add(call, rec, sci)
+  }
+  const toList = (map) => [...map.values()].sort((a, b) => b.count - a.count)
+  return { song: toList(song), call: toList(call) }
 }
 
 export function sortRecordings(recordings, mode = "best") {

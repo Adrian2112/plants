@@ -6,11 +6,49 @@ import { getEbirdSpeciesCode } from "../services/ebird_api.js"
 export default class extends Controller {
   static targets = ["container"]
 
+  connect() {
+    this.heroPhoto = null
+    this.heroFallback = null
+    this.heroLightbox = document.createElement("div")
+    this.heroLightbox.className = "hero-photo-lightbox"
+    this.heroLightbox.hidden = true
+    this.heroLightbox.innerHTML = `
+      <button class="hero-photo-close" type="button" aria-label="Close photo">✕</button>
+      <img alt="">`
+    this.heroLightbox.addEventListener("click", (e) => {
+      if (e.target === this.heroLightbox || e.target.closest(".hero-photo-close")) this.closeHeroPhoto()
+    })
+    this.onHeroKey = (e) => {
+      if (e.key === "Escape" && !this.heroLightbox.hidden) this.closeHeroPhoto()
+    }
+    document.addEventListener("keydown", this.onHeroKey)
+    document.body.appendChild(this.heroLightbox)
+  }
+
+  disconnect() {
+    document.removeEventListener("keydown", this.onHeroKey)
+    this.heroLightbox?.remove()
+  }
+
+  openHeroPhoto() {
+    if (!this.heroPhoto) return
+    const img = this.heroLightbox.querySelector("img")
+    img.onerror = () => { img.onerror = null; img.src = this.heroFallback || this.heroPhoto }
+    img.src = this.heroPhoto
+    this.heroLightbox.hidden = false
+    this.heroLightbox.querySelector(".hero-photo-close").focus({ preventScroll: true })
+  }
+
+  closeHeroPhoto() {
+    this.heroLightbox.hidden = true
+  }
+
   async show({ detail: { taxon } }) {
     this.render(taxon)
     document.title = `${taxon.preferred_common_name || taxon.name} — PlantScope`
     const nav = document.getElementById("section-nav")
     if (nav) nav.style.display = ""
+    this.bindHeroPhoto(taxon)
     this.loadMerlinLink(taxon)
 
     const secondaryLocale = getSecondaryLanguage()
@@ -39,7 +77,7 @@ export default class extends Controller {
       .join(" › ")
 
     const heroPhoto = photo ? `
-      <figure class="image is-3by2 plant-hero-image">
+      <figure class="image is-3by2 plant-hero-image is-clickable" role="button" tabindex="0" aria-label="View full photo">
         <img src="${photo.medium_url}" alt="${commonName}" style="object-fit:cover;border-radius:8px;">
       </figure>
     ` : ""
@@ -80,6 +118,22 @@ export default class extends Controller {
       </div>
       <div class="is-hidden-desktop">${aboutBox}</div>
     `
+  }
+
+  bindHeroPhoto(taxon) {
+    const photo = taxon.default_photo
+    const figure = this.containerTarget.querySelector(".plant-hero-image")
+    if (!photo || !figure) return
+    const medium = photo.medium_url || photo.square_url || ""
+    this.heroFallback = medium
+    this.heroPhoto = medium.includes("/medium.") ? medium.replace("/medium.", "/large.") : medium
+    figure.addEventListener("click", () => this.openHeroPhoto())
+    figure.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault()
+        this.openHeroPhoto()
+      }
+    })
   }
 
   async loadMerlinLink(taxon) {

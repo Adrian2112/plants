@@ -216,6 +216,7 @@ export default class extends Controller {
       img.onerror = () => { img.onerror = null; img.src = photo.small }
     }
     this.lightboxCaptionTarget.innerHTML = `
+      ${photo.annotations?.length ? `<span class="lightbox-annotation">🏷 ${photo.annotations.join(" · ")}</span>` : ""}
       <span>${photo.attribution || ""}</span>
       ${photo.date ? `<span class="ml-2">${photo.date}</span>` : ""}
       ${photo.place ? `<span class="ml-2">📍 ${photo.place}</span>` : ""}

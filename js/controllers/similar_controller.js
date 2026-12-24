@@ -1,7 +1,7 @@
 import { Controller } from "@hotwired/stimulus"
-import { getSimilarSpecies } from "../services/inat_api.js"
+import { getSimilarSpecies, getLocalizedName } from "../services/inat_api.js"
 import { getActiveCoords } from "../services/location_service.js"
-import { getPrimaryLanguage } from "../services/settings_service.js"
+import { getPrimaryLanguage, getSecondaryLanguage } from "../services/settings_service.js"
 
 export default class extends Controller {
   static targets = ["grid"]
@@ -24,8 +24,16 @@ export default class extends Controller {
         this.setNavLink(false)
         return
       }
+      const secondaryLocale = getSecondaryLanguage()
+      const withSecondary = await Promise.all(results.map(async (r) => ({
+        ...r,
+        secondaryName: secondaryLocale
+          ? await getLocalizedName(r.taxon.id, secondaryLocale).catch(() => null)
+          : null,
+      })))
+      if (id !== this.requestId) return
       const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]))
-      this.gridTarget.innerHTML = results.map(({ taxon: t, count }) => {
+      this.gridTarget.innerHTML = withSecondary.map(({ taxon: t, count, secondaryName }) => {
         const name = t.preferred_common_name || t.name
         const photo = t.default_photo?.square_url || ""
         return `
@@ -35,6 +43,7 @@ export default class extends Controller {
             </div>
             <div class="dex-similar-body">
               <div class="dex-similar-name">${esc(name)}</div>
+              ${secondaryName ? `<div class="dex-similar-secondary">${esc(secondaryName)}</div>` : ""}
               <div class="dex-similar-sci">${esc(t.name)}</div>
               <div class="dex-similar-count">${Number(count).toLocaleString()} misidentifications</div>
             </div>
