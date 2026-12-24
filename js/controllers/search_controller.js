@@ -43,36 +43,74 @@ export default class extends Controller {
 
   extractClipboardLink(text) {
     if (!text) return null
-    let raw = String(text).trim()
+    let raw = String(text).replace(/[\u200b-\u200d\ufeff]/g, "").trim()
     raw = raw.replace(/^PLANTSCOPE:\s*/i, "").trim()
+    raw = raw.replace(/^["'<]+|["'>]+$/g, "").trim()
     if (!raw) return null
-    if (!raw.includes("://")) {
-      try {
-        const decoded = decodeURIComponent(raw)
-        if (decoded.includes("://")) raw = decoded
-      } catch { /* ignore */ }
+
+    // Collect candidates: any http(s) URL in the text, or the whole text
+    // (handling percent-encoded URLs and scheme-less domains).
+    const candidates = []
+    const urlMatches = raw.match(/https?:\/\/[^\s"'<>]+/gi)
+    if (urlMatches) candidates.push(...urlMatches)
+    else {
+      let maybe = raw
+      if (!maybe.includes("://")) {
+        try {
+          const decoded = decodeURIComponent(maybe)
+          if (decoded.includes("://")) maybe = decoded
+        } catch { /* ignore */ }
+      }
+      if (/^(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)+\//i.test(maybe)) maybe = "https://" + maybe
+      candidates.push(maybe)
     }
-    const parsed = parseInput(raw)
-    if (!parsed || parsed.type === "search" || parsed.type === "error") return null
-    return raw
+
+    for (const candidate of candidates) {
+      const parsed = parseInput(candidate)
+      if (parsed && parsed.type !== "search" && parsed.type !== "error") return candidate
+    }
+    return null
+  }
+
+  async readClipboardText() {
+    try {
+      const text = await navigator.clipboard.readText()
+      if (text && text.trim()) return text
+    } catch { /* fall through */ }
+    // Rich/URL clipboard items: try the async clipboard read() path.
+    try {
+      if (navigator.clipboard.read) {
+        const items = await navigator.clipboard.read()
+        for (const item of items) {
+          for (const type of ["text/plain", "text/uri-list", "text/html"]) {
+            if (item.types.includes(type)) {
+              const blob = await item.getType(type)
+              const text = (await blob.text()).trim()
+              if (text) return text
+            }
+          }
+        }
+      }
+    } catch { /* ignore */ }
+    return ""
   }
 
   async pasteFromClipboard() {
-    try {
-      const text = await navigator.clipboard.readText()
-      const link = this.extractClipboardLink(text)
-      if (!link) {
-        this.showError("Clipboard doesn't contain a supported link.")
-        return
-      }
-      const url = new URL(window.location.href)
-      url.search = ""
-      url.hash = ""
-      url.searchParams.set("url", link)
-      window.location.href = url.toString()
-    } catch {
-      this.showError("Couldn't read the clipboard. Paste the link into the search box instead.")
+    const text = await this.readClipboardText().catch(() => "")
+    if (!text) {
+      this.showError("Clipboard is empty. In Shortcuts, add a Text action (Shortcut Input) before Copy to Clipboard.")
+      return
     }
+    const link = this.extractClipboardLink(text)
+    if (!link) {
+      this.showError(`Clipboard doesn't contain a supported link: ${text.slice(0, 80)}`)
+      return
+    }
+    const url = new URL(window.location.href)
+    url.search = ""
+    url.hash = ""
+    url.searchParams.set("url", link)
+    window.location.href = url.toString()
   }
 
   get navigateTo() {
