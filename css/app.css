@@ -829,16 +829,30 @@ a:not(.button):not(.navbar-item):not(.dropdown-item) {
   display: grid;
   /* minmax(0, 1fr): plain 1fr lets long nowrap meta text force tracks
      wider than the container, overflowing/clipping columns on mobile. */
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.35rem;
+}
+
+@media (min-width: 520px) {
+  .gallery-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
+@media (min-width: 768px) {
+  .gallery-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+}
+
+@media (min-width: 1024px) {
+  .gallery-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+}
+
+/* "My observations" keeps a slightly larger 2-up grid for readable meta */
+[data-gallery-target="mineGrid"] {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0.5rem;
 }
 
 @media (min-width: 768px) {
-  .gallery-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-}
-
-@media (min-width: 1024px) {
-  .gallery-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  [data-gallery-target="mineGrid"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
 .gallery-item {
