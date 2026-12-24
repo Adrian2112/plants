@@ -10,6 +10,10 @@ async function apiFetch(url) {
   return fetchJsonCached(url)
 }
 
+// Round coordinates so tiny GPS jitter doesn't change the cache key
+// between launches (which would force a refetch).
+const r2 = (n) => Math.round(n * 100) / 100
+
 export async function searchTaxa(query, locale = "en") {
   let url = `${BASE}/taxa/autocomplete?q=${encodeURIComponent(query)}&per_page=8&locale=${locale}`
   const data = await apiFetch(url)
@@ -30,7 +34,7 @@ export async function getHistogram(taxonId, termId, termValueId, { lat, lng, rad
   let url = `${BASE}/observations/histogram?taxon_id=${taxonId}&date_field=observed&interval=month_of_year`
   if (termId) url += `&term_id=${termId}`
   if (termValueId) url += `&term_value_id=${termValueId}`
-  if (lat != null && lng != null) url += `&lat=${lat}&lng=${lng}&radius=${radius ?? 200}`
+  if (lat != null && lng != null) url += `&lat=${r2(lat)}&lng=${r2(lng)}&radius=${radius ?? 200}`
   const data = await apiFetch(url)
   return data.results.month_of_year
 }
@@ -39,7 +43,7 @@ export async function getObservationPhotos(taxonId, { termId, termValueId, page 
   let url = `${BASE}/observations?taxon_id=${taxonId}&photos=true&per_page=${perPage}&page=${page}&quality_grade=research&order_by=votes`
   if (termId) url += `&term_id=${termId}`
   if (termValueId) url += `&term_value_id=${termValueId}`
-  if (lat != null && lng != null) url += `&lat=${lat}&lng=${lng}&radius=${radius ?? 200}`
+  if (lat != null && lng != null) url += `&lat=${r2(lat)}&lng=${r2(lng)}&radius=${radius ?? 200}`
   if (userLogin) url += `&user_login=${encodeURIComponent(userLogin)}`
   const data = await apiFetch(url)
   const photos = []
@@ -63,7 +67,7 @@ export async function getObservationPhotos(taxonId, { termId, termValueId, page 
 
 export async function getUserSpecies(username, { lat, lng, radius, locale = "en" } = {}) {
   let url = `${BASE}/observations/species_counts?user_login=${encodeURIComponent(username)}&per_page=500&locale=${locale}`
-  if (lat != null && lng != null) url += `&lat=${lat}&lng=${lng}&radius=${radius ?? 200}`
+  if (lat != null && lng != null) url += `&lat=${r2(lat)}&lng=${r2(lng)}&radius=${radius ?? 200}`
   const data = await apiFetch(url)
   return data.results.sort((a, b) => {
     const nameA = a.taxon.preferred_common_name || a.taxon.name
@@ -86,7 +90,7 @@ export async function getUserObservationDates(username, { lat, lng, radius } = {
 
 export async function getNearbySpecies({ lat, lng, radius, locale = "en" } = {}) {
   if (lat == null || lng == null) return []
-  let url = `${BASE}/observations/species_counts?per_page=500&locale=${locale}&lat=${lat}&lng=${lng}&radius=${radius ?? 50}`
+  let url = `${BASE}/observations/species_counts?per_page=500&locale=${locale}&lat=${r2(lat)}&lng=${r2(lng)}&radius=${radius ?? 50}`
   const data = await apiFetch(url)
   return data.results.sort((a, b) => {
     const nameA = a.taxon.preferred_common_name || a.taxon.name
@@ -97,7 +101,7 @@ export async function getNearbySpecies({ lat, lng, radius, locale = "en" } = {})
 
 export async function getNearbySpeciesForMonth({ lat, lng, radius, month, locale = "en" } = {}) {
   if (lat == null || lng == null) return []
-  let url = `${BASE}/observations/species_counts?per_page=500&locale=${locale}&lat=${lat}&lng=${lng}&radius=${radius ?? 50}&month=${month}`
+  let url = `${BASE}/observations/species_counts?per_page=500&locale=${locale}&lat=${r2(lat)}&lng=${r2(lng)}&radius=${radius ?? 50}&month=${month}`
   const data = await apiFetch(url)
   return data.results
 }

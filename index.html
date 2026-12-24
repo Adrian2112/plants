@@ -37,6 +37,7 @@
           <span class="icon mr-1"><span>🌿</span></span>
           <span>PlantScope</span>
         </a>
+        <button class="mobile-refresh-btn" type="button" aria-label="Reload page" title="Reload page" data-action="click->menu#reloadPage">↻</button>
         <button class="mobile-menu-toggle" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="mobile-menu"
                 data-menu-target="button" data-action="click->menu#toggle">
           <span></span><span></span><span></span>
@@ -75,7 +76,8 @@
       <a class="mobile-menu-item" href="index.html">🏠 Home</a>
       <a class="mobile-menu-item" href="pokedex.html">📖 Field Guide</a>
       <button class="mobile-menu-item" type="button" data-action="click->menu#close click->settings#open">⚙️ Settings</button>
-      <button class="mobile-menu-item" type="button" data-action="click->menu#refresh">🔄 Refresh cache</button>
+      <button class="mobile-menu-item" type="button" data-action="click->menu#refresh">🧹 Clear cache &amp; reload</button>
+      <div class="mobile-menu-version" data-menu-target="version">PlantScope</div>
     </div>
   </nav>
 

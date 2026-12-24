@@ -1,9 +1,11 @@
 import { Controller } from "@hotwired/stimulus"
+import { buildStamp } from "../version.js"
 
 export default class extends Controller {
-  static targets = ["button", "panel"]
+  static targets = ["button", "panel", "version"]
 
   connect() {
+    this.renderVersion()
     this.closeOnOutsideClick = (event) => {
       if (!this.element.contains(event.target)) this.close()
     }
@@ -19,10 +21,36 @@ export default class extends Controller {
     document.removeEventListener("keydown", this.closeOnEscape)
   }
 
+  async renderVersion() {
+    if (!this.hasVersionTarget) return
+    let cacheInfo = ""
+    try {
+      if ("caches" in window) {
+        const cache = await caches.open("plantscope-api-v1")
+        const keys = await cache.keys()
+        const jsonKeys = keys.filter(k => !k.url.includes("heatmap"))
+        cacheInfo = ` · ${jsonKeys.length} cached API responses`
+      }
+    } catch { /* ignore */ }
+    this.versionTarget.textContent = `${buildStamp()}${cacheInfo}`
+  }
+
   toggle(event) {
     event.stopPropagation()
     this.panelTarget.hidden = !this.panelTarget.hidden
     this.syncButton()
+    if (!this.panelTarget.hidden) this.renderVersion()
+  }
+
+  async reloadPage(event) {
+    event?.preventDefault()
+    try {
+      if ("serviceWorker" in navigator) {
+        const reg = await navigator.serviceWorker.getRegistration()
+        await reg?.update().catch(() => {})
+      }
+    } catch { /* ignore */ }
+    window.location.reload()
   }
 
   close() {
