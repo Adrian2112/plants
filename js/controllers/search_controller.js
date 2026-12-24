@@ -26,7 +26,15 @@ export default class extends Controller {
     this.debounceTimer = null
     this.checkUrlParams(false)
     this.setupStandaloneClipboard()
+    this.onVisibilityChange = () => {
+      if (document.visibilityState === "visible") this.refreshPasteButton()
+    }
+    document.addEventListener("visibilitychange", this.onVisibilityChange)
     window.addEventListener("popstate", () => this.checkUrlParams(false))
+  }
+
+  disconnect() {
+    document.removeEventListener("visibilitychange", this.onVisibilityChange)
   }
 
   // iOS `webapp://` launches the Home Screen app but drops the query
@@ -37,8 +45,21 @@ export default class extends Controller {
   }
 
   setupStandaloneClipboard() {
-    if (!this.isStandalone() || getUrlParams()) return
-    if (this.hasPasteWrapTarget) this.pasteWrapTarget.hidden = false
+    if (!this.isStandalone() || getUrlParams()) {
+      if (this.hasPasteWrapTarget) this.pasteWrapTarget.hidden = true
+      return
+    }
+    this.refreshPasteButton()
+  }
+
+  setPasteVisible(visible) {
+    if (this.hasPasteWrapTarget) this.pasteWrapTarget.hidden = !visible
+  }
+
+  async refreshPasteButton() {
+    if (!this.isStandalone() || getUrlParams()) { this.setPasteVisible(false); return }
+    const text = await this.readClipboardText().catch(() => "")
+    this.setPasteVisible(!!this.extractClipboardLink(text))
   }
 
   extractClipboardLink(text) {
@@ -98,11 +119,13 @@ export default class extends Controller {
   async pasteFromClipboard() {
     const text = await this.readClipboardText().catch(() => "")
     if (!text) {
+      this.setPasteVisible(false)
       this.showError("Clipboard is empty. In Shortcuts, add a Text action (Shortcut Input) before Copy to Clipboard.")
       return
     }
     const link = this.extractClipboardLink(text)
     if (!link) {
+      this.setPasteVisible(false)
       this.showError(`Clipboard doesn't contain a supported link: ${text.slice(0, 80)}`)
       return
     }
