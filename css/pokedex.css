@@ -690,6 +690,10 @@
   object-fit: contain;
 }
 
+.dex-photo-lightbox img:not([src]) {
+  display: none;
+}
+
 .dex-lightbox-nav {
   position: absolute;
   top: 50%;
