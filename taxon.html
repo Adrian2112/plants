@@ -27,17 +27,16 @@
   <script type="module" src="./js/application.js"></script>
 </head>
 <body data-controller="search bookmark settings" data-search-requires-taxon="true">
-  <nav class="navbar is-fixed-top" role="navigation" aria-label="main navigation" style="background-color:#16213e;border-bottom:1px solid #2d3a52;" data-controller="location">
+  <nav class="navbar is-fixed-top" role="navigation" aria-label="main navigation" style="background-color:#16213e;border-bottom:1px solid #2d3a52;" data-controller="location menu">
     <div class="container">
       <div class="navbar-brand">
         <a class="navbar-item has-text-weight-bold" href="index.html" style="color:#4CAF50;">
           <span class="icon mr-1"><span>🌿</span></span>
           <span>PlantScope</span>
         </a>
-        <div class="navbar-item is-hidden-desktop ml-auto" data-location-target="toggle"></div>
-        <a class="navbar-item is-hidden-desktop" href="pokedex.html" style="color:#a0aec0;font-size:1.1rem;">📖</a>
-        <button class="navbar-item is-hidden-desktop button is-ghost" data-action="click->settings#open" style="color:#a0aec0;background:none;border:none;cursor:pointer;">
-          ⚙️
+        <button class="mobile-menu-toggle" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="mobile-menu"
+                data-menu-target="button" data-action="click->menu#toggle">
+          <span></span><span></span><span></span>
         </button>
       </div>
 
@@ -67,6 +66,13 @@
           </a>
         </div>
       </div>
+    </div>
+    <div class="mobile-menu" id="mobile-menu" data-menu-target="panel" hidden>
+      <div class="mobile-menu-location" data-location-target="toggle"></div>
+      <a class="mobile-menu-item" href="index.html">🏠 Home</a>
+      <a class="mobile-menu-item" href="pokedex.html">📖 Field Guide</a>
+      <button class="mobile-menu-item" type="button" data-action="click->menu#close click->settings#open">⚙️ Settings</button>
+      <button class="mobile-menu-item" type="button" data-action="click->menu#refresh">🔄 Refresh cache</button>
     </div>
   </nav>
 

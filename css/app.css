@@ -382,6 +382,106 @@ html[data-theme="dark"] .navbar {
   color: var(--text-secondary) !important;
 }
 
+/* Burger / mobile menu */
+.mobile-menu-toggle {
+  display: none;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 5px;
+  width: 3.25rem;
+  height: 3.25rem;
+  margin-left: auto;
+  background: none;
+  border: none;
+  cursor: pointer;
+  padding: 0;
+  appearance: none;
+}
+
+.mobile-menu-toggle span {
+  display: block;
+  width: 22px;
+  height: 2px;
+  background: var(--text-secondary);
+  border-radius: 2px;
+  transition: transform 0.15s, opacity 0.15s;
+}
+
+.mobile-menu-toggle.is-active span:nth-child(1) {
+  transform: translateY(7px) rotate(45deg);
+}
+
+.mobile-menu-toggle.is-active span:nth-child(2) {
+  opacity: 0;
+}
+
+.mobile-menu-toggle.is-active span:nth-child(3) {
+  transform: translateY(-7px) rotate(-45deg);
+}
+
+.mobile-menu {
+  display: none;
+}
+
+.mobile-menu[hidden] {
+  display: none !important;
+}
+
+@media (max-width: 1023px) {
+  .mobile-menu-toggle {
+    display: flex;
+  }
+
+  .mobile-menu {
+    display: block;
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    box-shadow: 0 6px 14px rgba(0, 0, 0, 0.35);
+    padding: 0.5rem 0.75rem 0.75rem;
+    z-index: 40;
+  }
+
+  .mobile-menu-item {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    padding: 0.65rem 0.75rem;
+    color: var(--text-secondary) !important;
+    background: none;
+    border: none;
+    font-size: 1rem;
+    text-align: left;
+    text-decoration: none;
+    cursor: pointer;
+    border-radius: 6px;
+  }
+
+  .mobile-menu-item:hover,
+  .mobile-menu-item:focus {
+    background: var(--surface-light);
+    color: var(--text) !important;
+  }
+
+  .mobile-menu-location {
+    padding: 0.5rem 0.75rem 0.75rem;
+  }
+
+  .mobile-menu-location .location-search,
+  .mobile-menu-location .control {
+    width: 100% !important;
+  }
+
+  .mobile-menu-location .location-search-dropdown {
+    min-width: 0 !important;
+    width: 100%;
+  }
+}
+
 .title, .subtitle {
   overflow-wrap: break-word;
   word-break: break-word;

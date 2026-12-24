@@ -23,23 +23,34 @@
   </script>
   <script type="module" src="./js/application.js"></script>
 </head>
-<body>
+<body data-controller="settings">
 
-  <nav class="navbar is-fixed-top" role="navigation" style="background-color:#16213e;border-bottom:1px solid #2d3a52;">
+  <nav class="navbar is-fixed-top" role="navigation" style="background-color:#16213e;border-bottom:1px solid #2d3a52;" data-controller="location menu">
     <div class="container">
       <div class="navbar-brand">
         <a class="navbar-item has-text-weight-bold" href="index.html" style="color:#4CAF50;">
           <span class="icon mr-1"><span>🌿</span></span>
           <span>PlantScope</span>
         </a>
+        <button class="mobile-menu-toggle" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="mobile-menu"
+                data-menu-target="button" data-action="click->menu#toggle">
+          <span></span><span></span><span></span>
+        </button>
       </div>
       <div class="navbar-menu">
         <div class="navbar-end">
           <a class="navbar-item" href="index.html" style="color:#a0aec0;">Home</a>
           <a class="navbar-item" href="pokedex.html" style="color:#4CAF50;font-weight:600;">Field Guide</a>
-          <a class="navbar-item" href="#" style="color:#a0aec0;">⚙️ Settings</a>
+          <a class="navbar-item" href="#" data-action="click->settings#open" style="color:#a0aec0;">⚙️ Settings</a>
         </div>
       </div>
+    </div>
+    <div class="mobile-menu" id="mobile-menu" data-menu-target="panel" hidden>
+      <div class="mobile-menu-location" data-location-target="toggle"></div>
+      <a class="mobile-menu-item" href="index.html">🏠 Home</a>
+      <a class="mobile-menu-item" href="pokedex.html" style="color:#4CAF50;">📖 Field Guide</a>
+      <button class="mobile-menu-item" type="button" data-action="click->menu#close click->settings#open">⚙️ Settings</button>
+      <button class="mobile-menu-item" type="button" data-action="click->menu#refresh">🔄 Refresh cache</button>
     </div>
   </nav>
 
@@ -234,6 +245,55 @@
   </div>
 
   </main>
+
+  <!-- Settings modal -->
+  <div class="modal" data-settings-target="modal">
+    <div class="modal-background" data-action="click->settings#close"></div>
+    <div class="modal-card">
+      <header class="modal-card-head">
+        <p class="modal-card-title">Settings</p>
+        <button class="delete" aria-label="close" data-action="click->settings#close"></button>
+      </header>
+      <section class="modal-card-body">
+        <div class="field">
+          <label class="label">iNaturalist Username</label>
+          <div class="control">
+            <input class="input" type="text" placeholder="your_username" data-settings-target="usernameInput">
+          </div>
+          <p class="help">Used to show species you've personally observed.</p>
+        </div>
+        <div class="field">
+          <label class="label">Primary Language</label>
+          <div class="control">
+            <div class="select is-fullwidth">
+              <select data-settings-target="primaryLanguageSelect"></select>
+            </div>
+          </div>
+          <p class="help">Language for common names.</p>
+        </div>
+        <div class="field">
+          <label class="label">Secondary Language</label>
+          <div class="control">
+            <div class="select is-fullwidth">
+              <select data-settings-target="secondaryLanguageSelect"></select>
+            </div>
+          </div>
+          <p class="help">Shows an additional name below the primary name.</p>
+        </div>
+        <div class="field">
+          <label class="label">Xeno-canto API Key</label>
+          <div class="control">
+            <input class="input" type="text" placeholder="your_api_key" data-settings-target="xenoCantoApiKeyInput">
+          </div>
+          <p class="help">Required to load bird sounds.</p>
+        </div>
+      </section>
+      <footer class="modal-card-foot" style="gap:0.5rem;">
+        <button class="button is-success" data-action="click->settings#save">Save</button>
+        <button class="button" data-action="click->settings#close">Cancel</button>
+      </footer>
+    </div>
+  </div>
 
 </body>
 </html>
