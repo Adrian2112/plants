@@ -1,4 +1,4 @@
-const CACHE_NAME = "plantscope-v18"
+const CACHE_NAME = "plantscope-v19"
 const API_CACHE = "plantscope-api-v1"
 const IMG_CACHE = "plantscope-img-v1"
 const IMG_CACHE_LIMIT = 200

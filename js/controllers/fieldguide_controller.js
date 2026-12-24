@@ -141,7 +141,7 @@ export default class extends Controller {
         username ? getUserSpecies(username, { lat, lng, radius, locale }).catch(() => []) : Promise.resolve([]),
         secondaryLocale ? getNearbySpecies({ lat, lng, radius, locale: secondaryLocale }).catch(() => []) : Promise.resolve([]),
         username ? getUserObservationDates(username, { lat, lng, radius }).catch(() => ({})) : Promise.resolve({}),
-        getRecentObservations({ lat, lng, radius }).catch(() => []),
+        username ? getRecentObservations({ userLogin: username }).catch(() => []) : Promise.resolve([]),
       ])
 
       this.allSpecies     = all.sort((a, b) => b.count - a.count)
@@ -298,9 +298,12 @@ export default class extends Controller {
       )
     }
     if (!items.length) {
+      const msg = getUsername()
+        ? "No recent uploads yet."
+        : "Set your iNaturalist username in ⚙️ Settings to see your recent uploads."
       return `
         <div style="padding:2rem 1rem;text-align:center;color:var(--text-muted);">
-          <p style="font-size:0.875rem;">No recent uploads nearby.</p>
+          <p style="font-size:0.875rem;">${msg}</p>
         </div>`
     }
     return items.map(({ taxon, date, place, observer, count, photo }) => {
@@ -313,8 +316,7 @@ export default class extends Controller {
       const icon        = TAB_ICONS[getDisplayName(taxon.iconic_taxon_name)] || "🌍"
       const secondary   = this.secondaryNames[taxon.id] || ""
       const lastSeen    = seen ? (this.seenDates[taxon.id] || "") : ""
-      const mine        = observer && observer === getUsername()
-      const meta        = [date ? `🆕 ${formatDate(date)}` : "", place, mine ? "⭐ Mine" : (observer ? `by ${observer}` : "")].filter(Boolean).join(" · ")
+      const meta        = [date ? `🆕 ${formatDate(date)}` : "", place].filter(Boolean).join(" · ")
       return `
         <a class="panel-block dex-block ${seen ? "is-seen" : ""}"
            href="#"
