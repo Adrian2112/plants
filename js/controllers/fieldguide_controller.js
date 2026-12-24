@@ -579,7 +579,6 @@ export default class extends Controller {
 
     this.loadSheetMap(taxonId)
     this.loadSheetChart(taxonId)
-    this.loadSheetHero(taxonId)
   }
 
   closeSheet() {
@@ -665,19 +664,6 @@ export default class extends Controller {
         for (const p of pickDiversePhotos(all.photos, 6)) pushPhoto("Photos", p)
       } catch { /* ignore */ }
     }
-  }
-
-  // Replace the sheet hero image with the #1 ranked (global, votes)
-  // photo for the species.
-  async loadSheetHero(taxonId) {
-    try {
-      const { photos } = await getObservationPhotos(taxonId, { perPage: 1 })
-      const top = photos[0]
-      if (!top || this.sheetTaxonId !== taxonId) return
-      const name = this.sheetNameTarget.textContent
-      this.sheetThumbTarget.innerHTML =
-        `<img src="${top.medium || top.small}" alt="${name}" style="width:100%;height:100%;object-fit:cover;">`
-    } catch { /* keep default taxon photo */ }
   }
 
   showSheetPhoto(i) {
