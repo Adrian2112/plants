@@ -106,6 +106,15 @@ export async function getNearbySpeciesForMonth({ lat, lng, radius, month, locale
   return data.results
 }
 
+const RECENT_TTL = 5 * 60 * 1000 // "recent" uploads shouldn't sit in cache for 24h
+
+export async function getRecentObservations({ lat, lng, radius, perPage = 100 } = {}) {
+  if (lat == null || lng == null) return []
+  const url = `${BASE}/observations?lat=${r2(lat)}&lng=${r2(lng)}&radius=${radius ?? 50}&per_page=${perPage}&order_by=observed_on&order=desc&photos=true`
+  const data = await fetchJsonCached(url, RECENT_TTL)
+  return data.results || []
+}
+
 export async function getObservation(id) {
   const data = await apiFetch(`${BASE}/observations/${id}`)
   const result = data.results[0]

@@ -1,5 +1,5 @@
 import { Controller } from "@hotwired/stimulus"
-import { getNearbySpecies, getNearbySpeciesForMonth, getUserSpecies, getUserObservationDates, getHistogram, getObservationPhotos } from "../services/inat_api.js"
+import { getNearbySpecies, getNearbySpeciesForMonth, getUserSpecies, getUserObservationDates, getHistogram, getObservationPhotos, getRecentObservations } from "../services/inat_api.js"
 import { getActiveCoords, getLocationName, onLocationChange, setActiveLocation } from "../services/location_service.js"
 import { getUsername, getPrimaryLanguage, getSecondaryLanguage, LANGUAGES } from "../services/settings_service.js"
 import { getDisplayName, getFiltersForTaxon } from "../services/taxon_filters.js"
@@ -35,6 +35,7 @@ export default class extends Controller {
 
   connect() {
     this.allSpecies    = []
+    this.recentObs     = []
     this.inSeasonIds   = new Set()
     this.soonIds       = new Set()
     this.seenIds       = new Set()
@@ -133,13 +134,14 @@ export default class extends Controller {
     this.showLoading()
 
     try {
-      const [all, thisMonth, nextMonth, seenData, secondaryData, datesData] = await Promise.all([
+      const [all, thisMonth, nextMonth, seenData, secondaryData, datesData, recentData] = await Promise.all([
         getNearbySpecies({ lat, lng, radius, locale }),
         getNearbySpeciesForMonth({ lat, lng, radius, locale, month }),
         getNearbySpeciesForMonth({ lat, lng, radius, locale, month: nextMo }),
         username ? getUserSpecies(username, { lat, lng, radius, locale }).catch(() => []) : Promise.resolve([]),
         secondaryLocale ? getNearbySpecies({ lat, lng, radius, locale: secondaryLocale }).catch(() => []) : Promise.resolve([]),
         username ? getUserObservationDates(username, { lat, lng, radius }).catch(() => ({})) : Promise.resolve({}),
+        getRecentObservations({ lat, lng, radius }).catch(() => []),
       ])
 
       this.allSpecies     = all.sort((a, b) => b.count - a.count)
@@ -148,6 +150,26 @@ export default class extends Controller {
       this.seenIds        = new Set(seenData.map(e => e.taxon.id))
       this.secondaryNames = Object.fromEntries(secondaryData.map(e => [e.taxon.id, e.taxon.preferred_common_name || ""]))
       this.seenDates      = datesData
+
+      // Recent uploads: dedupe by taxon (API is newest-first, so the
+      // first occurrence per species is its most recent observation).
+      const countsById = new Map(all.map(e => [e.taxon.id, e.count]))
+      const seenTaxa = new Set()
+      this.recentObs = []
+      for (const obs of recentData) {
+        const taxon = obs.taxon
+        if (!taxon || seenTaxa.has(taxon.id)) continue
+        seenTaxa.add(taxon.id)
+        this.recentObs.push({
+          taxon,
+          date: obs.observed_on || "",
+          place: obs.place_guess || null,
+          observer: obs.user?.login || "",
+          obsId: obs.id,
+          count: countsById.get(taxon.id) || 0,
+          photo: obs.photos?.[0]?.url || taxon.default_photo?.square_url || "",
+        })
+      }
 
       this.render()
     } catch {
@@ -223,7 +245,7 @@ export default class extends Controller {
       if (!names.includes(g)) names.push(g)
     }
 
-    if (!names.length) {
+    if (!names.length && !this.recentObs.length) {
       this.tabsTarget.innerHTML = ""
       this.contentsTarget.innerHTML = `
         <div style="padding:2rem 1rem;text-align:center;color:var(--text-muted);">
@@ -232,9 +254,16 @@ export default class extends Controller {
       return
     }
 
-    if (!this.activeTab || !groups[this.activeTab]) this.activeTab = names[0]
+    if (!this.activeTab || (this.activeTab !== "Recent" && !groups[this.activeTab])) this.activeTab = "Recent"
 
-    this.tabsTarget.innerHTML = names.map(g => {
+    const recentTab = `
+        <a class="${this.activeTab === "Recent" ? "is-active" : ""}" data-tab="Recent"
+           data-action="click->fieldguide#switchTab">
+          🆕 <span class="dex-tab-label">Recent</span>
+          <span class="dex-tab-badge">${this.recentObs.length}</span>
+        </a>`
+
+    this.tabsTarget.innerHTML = recentTab + names.map(g => {
       const seenCount = groups[g].filter(({ taxon }) => this.seenIds.has(taxon.id)).length
       return `
         <a class="${g === this.activeTab ? "is-active" : ""}" data-tab="${g}"
@@ -248,11 +277,75 @@ export default class extends Controller {
     this.currentGroups = groups
     // Render only the active tab upfront; other tabs render lazily on
     // first switch so first paint isn't blocked by ~500 hidden rows.
-    this.contentsTarget.innerHTML = names.map(g => `
+    const recentContent = `
+      <div class="dex-tab-content ${this.activeTab === "Recent" ? "is-active" : ""}" data-content="Recent">
+        ${this.activeTab === "Recent" ? this.renderRecentItems() : ""}
+      </div>`
+    this.contentsTarget.innerHTML = recentContent + names.map(g => `
       <div class="dex-tab-content ${g === this.activeTab ? "is-active" : ""}" data-content="${g}">
         ${g === this.activeTab ? this.renderItems(groups[g]) : ""}
       </div>`
     ).join("")
+  }
+
+  renderRecentItems() {
+    let items = this.recentObs
+    if (this.searchQuery) {
+      const q = this.searchQuery
+      items = items.filter(({ taxon }) =>
+        (taxon.preferred_common_name || "").toLowerCase().includes(q) ||
+        taxon.name.toLowerCase().includes(q)
+      )
+    }
+    if (!items.length) {
+      return `
+        <div style="padding:2rem 1rem;text-align:center;color:var(--text-muted);">
+          <p style="font-size:0.875rem;">No recent uploads nearby.</p>
+        </div>`
+    }
+    return items.map(({ taxon, date, place, observer, count, photo }) => {
+      const seen        = this.seenIds.has(taxon.id)
+      const inSeason    = this.inSeasonIds.has(taxon.id)
+      const soon        = this.soonIds.has(taxon.id)
+      const name        = taxon.preferred_common_name || taxon.name
+      const square      = taxon.default_photo?.square_url || photo || ""
+      const small       = square ? square.replace("square", "small") : ""
+      const icon        = TAB_ICONS[getDisplayName(taxon.iconic_taxon_name)] || "🌍"
+      const secondary   = this.secondaryNames[taxon.id] || ""
+      const lastSeen    = seen ? (this.seenDates[taxon.id] || "") : ""
+      const meta        = [date ? `🆕 ${formatDate(date)}` : "", place, observer ? `by ${observer}` : ""].filter(Boolean).join(" · ")
+      return `
+        <a class="panel-block dex-block ${seen ? "is-seen" : ""}"
+           href="#"
+           data-action="click->fieldguide#openSheet"
+           data-taxon-id="${taxon.id}"
+           data-taxon-name="${name}"
+           data-taxon-sci="${taxon.name}"
+           data-taxon-count="${count}"
+           data-taxon-photo="${square}"
+           data-taxon-seen="${seen}"
+           data-taxon-inseason="${inSeason}"
+           data-taxon-soon="${soon}"
+           data-taxon-secondary="${secondary}"
+           data-taxon-last-seen="${lastSeen}"
+           data-taxon-group="${getDisplayName(taxon.iconic_taxon_name)}"
+           data-taxon-iconic="${taxon.iconic_taxon_name || ""}">
+          <div class="dex-block-thumb">
+            ${small
+              ? `<img src="${small}" alt="${name}" loading="lazy">`
+              : `<span style="font-size:1.4rem;">${icon}</span>`}
+            ${seen ? `<span class="dex-seen-dot"></span>` : ""}
+          </div>
+          <div class="dex-block-body">
+            <div class="dex-block-name">${name}</div>
+            ${secondary ? `<div class="bookmark-secondary">${secondary}</div>` : ""}
+            <div class="dex-block-sci">${taxon.name}</div>
+            <div class="dex-block-footer">
+              <span class="dex-block-meta">${meta}</span>
+            </div>
+          </div>
+        </a>`
+    }).join("")
   }
 
   renderItems(items) {
@@ -324,8 +417,9 @@ export default class extends Controller {
     this.tabsTarget.querySelectorAll("a").forEach(a => a.classList.toggle("is-active", a.dataset.tab === key))
     this.contentsTarget.querySelectorAll(".dex-tab-content").forEach(c => {
       c.classList.toggle("is-active", c.dataset.content === key)
-      if (c.dataset.content === key && !c.childElementCount && this.currentGroups?.[key]) {
-        c.innerHTML = this.renderItems(this.currentGroups[key])
+      if (c.dataset.content === key && !c.childElementCount) {
+        if (key === "Recent") c.innerHTML = this.renderRecentItems()
+        else if (this.currentGroups?.[key]) c.innerHTML = this.renderItems(this.currentGroups[key])
       }
     })
     e.currentTarget.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "center" })
