@@ -107,6 +107,24 @@ export async function getUserSpecies(username, { lat, lng, radius, locale = "en"
   return sorted
 }
 
+/**
+ * ALL species a user has ever observed (no location filter), paginated
+ * past the 500-per-page cap. Used for "Seen" badges: a species counts
+ * as seen wherever it was uploaded, not only inside the current area.
+ */
+export async function getUserSpeciesGlobal(username, { locale = "en", maxPages = 10 } = {}) {
+  const all = []
+  let total = Infinity
+  for (let page = 1; page <= maxPages && all.length < total; page++) {
+    const data = await apiFetch(`${BASE}/observations/species_counts?user_login=${encodeURIComponent(username)}&per_page=500&page=${page}&locale=${locale}`)
+    total = data.total_results ?? 0
+    all.push(...(data.results || []))
+    if (!data.results?.length) break
+  }
+  all.totalResults = total
+  return all
+}
+
 export async function getUserObservationDates(username, { lat, lng, radius } = {}) {
   let url = `${BASE}/observations?user_login=${encodeURIComponent(username)}&per_page=500&order_by=observed_on&order=desc&quality_grade=research`
   if (lat != null && lng != null) url += `&lat=${lat}&lng=${lng}&radius=${radius ?? 200}`

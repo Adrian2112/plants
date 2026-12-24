@@ -1,5 +1,5 @@
 import { Controller } from "@hotwired/stimulus"
-import { getNearbySpecies, getNearbySpeciesForMonth, getUserSpecies, getUserObservationDates, getHistogram, getObservationPhotos, getRecentObservations, pickDiversePhotos } from "../services/inat_api.js"
+import { getNearbySpecies, getNearbySpeciesForMonth, getUserSpecies, getUserSpeciesGlobal, getUserObservationDates, getHistogram, getObservationPhotos, getRecentObservations, pickDiversePhotos } from "../services/inat_api.js"
 import { getActiveCoords, getLocationName, onLocationChange, setActiveLocation } from "../services/location_service.js"
 import { getUsername, getPrimaryLanguage, getSecondaryLanguage, LANGUAGES } from "../services/settings_service.js"
 import { getDisplayName, getFiltersForTaxon } from "../services/taxon_filters.js"
@@ -134,14 +134,15 @@ export default class extends Controller {
     this.showLoading()
 
     try {
-      const [all, thisMonth, nextMonth, seenData, secondaryData, datesData, recentData] = await Promise.all([
+      const [all, thisMonth, nextMonth, seenData, secondaryData, datesData, recentData, globalSeenData] = await Promise.all([
         getNearbySpecies({ lat, lng, radius, locale }),
         getNearbySpeciesForMonth({ lat, lng, radius, locale, month }),
         getNearbySpeciesForMonth({ lat, lng, radius, locale, month: nextMo }),
         username ? getUserSpecies(username, { lat, lng, radius, locale }).catch(() => []) : Promise.resolve([]),
         secondaryLocale ? getNearbySpecies({ lat, lng, radius, locale: secondaryLocale }).catch(() => []) : Promise.resolve([]),
-        username ? getUserObservationDates(username, { lat, lng, radius }).catch(() => ({})) : Promise.resolve({}),
+        username ? getUserObservationDates(username).catch(() => ({})) : Promise.resolve({}),
         username ? getRecentObservations({ userLogin: username }).catch(() => []) : Promise.resolve([]),
+        username ? getUserSpeciesGlobal(username, { locale }).catch(() => []) : Promise.resolve([]),
       ])
 
       this.allSpecies     = all.sort((a, b) => b.count - a.count)
@@ -150,7 +151,10 @@ export default class extends Controller {
       this.totalSeenInArea = username ? (seenData.totalResults ?? seenData.length) : 0
       this.inSeasonIds    = new Set(thisMonth.map(e => e.taxon.id))
       this.soonIds        = new Set(nextMonth.filter(e => !this.inSeasonIds.has(e.taxon.id)).map(e => e.taxon.id))
-      this.seenIds        = new Set(seenData.map(e => e.taxon.id))
+      // Seen badges: anywhere you've uploaded (global), falling back to
+      // the in-area set if the global fetch failed/empty.
+      const globalIds = globalSeenData.map(e => e.taxon?.id).filter(Boolean)
+      this.seenIds        = new Set(globalIds.length ? globalIds : seenData.map(e => e.taxon?.id).filter(Boolean))
       this.secondaryNames = Object.fromEntries(secondaryData.map(e => [e.taxon.id, e.taxon.preferred_common_name || ""]))
       this.seenDates      = datesData
 
