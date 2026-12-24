@@ -39,8 +39,9 @@ export async function getHistogram(taxonId, termId, termValueId, { lat, lng, rad
   return data.results.month_of_year
 }
 
-export async function getObservationPhotos(taxonId, { termId, termValueId, page = 1, perPage = 30, lat, lng, radius, userLogin } = {}) {
-  let url = `${BASE}/observations?taxon_id=${taxonId}&photos=true&per_page=${perPage}&page=${page}&quality_grade=research&order_by=votes`
+export async function getObservationPhotos(taxonId, { termId, termValueId, page = 1, perPage = 30, lat, lng, radius, userLogin, qualityGrade = "research" } = {}) {
+  let url = `${BASE}/observations?taxon_id=${taxonId}&photos=true&per_page=${perPage}&page=${page}&order_by=votes`
+  if (qualityGrade) url += `&quality_grade=${qualityGrade}`
   if (termId) url += `&term_id=${termId}`
   if (termValueId) url += `&term_value_id=${termValueId}`
   if (lat != null && lng != null) url += `&lat=${r2(lat)}&lng=${r2(lng)}&radius=${radius ?? 200}`

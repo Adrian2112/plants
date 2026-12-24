@@ -313,7 +313,8 @@ export default class extends Controller {
       const icon        = TAB_ICONS[getDisplayName(taxon.iconic_taxon_name)] || "🌍"
       const secondary   = this.secondaryNames[taxon.id] || ""
       const lastSeen    = seen ? (this.seenDates[taxon.id] || "") : ""
-      const meta        = [date ? `🆕 ${formatDate(date)}` : "", place, observer ? `by ${observer}` : ""].filter(Boolean).join(" · ")
+      const mine        = observer && observer === getUsername()
+      const meta        = [date ? `🆕 ${formatDate(date)}` : "", place, mine ? "⭐ Mine" : (observer ? `by ${observer}` : "")].filter(Boolean).join(" · ")
       return `
         <a class="panel-block dex-block ${seen ? "is-seen" : ""}"
            href="#"
@@ -612,22 +613,48 @@ export default class extends Controller {
     const effective = filters.length ? filters : [{ label: "Photos", termId: null, termValueId: null }]
     const locationOpts = getActiveCoords() || {}
 
-    const sections = await Promise.all(effective.map(async (filter) => {
-      try {
-        const { photos } = await getObservationPhotos(taxonId, {
-          termId: filter.termId, termValueId: filter.termValueId, perPage: 2, ...locationOpts,
-        })
-        return { label: filter.label, photos: photos.slice(0, 2) }
-      } catch {
-        return { label: filter.label, photos: [] }
-      }
-    }))
+    const username = getUsername()
+    const [sections, mine] = await Promise.all([
+      Promise.all(effective.map(async (filter) => {
+        try {
+          const { photos } = await getObservationPhotos(taxonId, {
+            termId: filter.termId, termValueId: filter.termValueId, perPage: 2, ...locationOpts,
+          })
+          return { label: filter.label, photos: photos.slice(0, 2) }
+        } catch {
+          return { label: filter.label, photos: [] }
+        }
+      })),
+      username
+        ? getObservationPhotos(taxonId, { userLogin: username, perPage: 12, qualityGrade: null }).catch(() => ({ photos: [] }))
+        : Promise.resolve({ photos: [] }),
+    ])
 
-    // Flatten across categories (2 per category) for the slideshow.
+    // Your own uploads first ("Mine"), then 2 per category nearby.
+    const seenSrc = new Set()
+    const pushPhoto = (label, p) => {
+      const src = p.large || p.medium || p.small
+      if (!src || seenSrc.has(src)) return
+      seenSrc.add(src)
+      this.sheetPhotosList.push({ label, src, mine: label === "Mine" })
+    }
+    for (const p of (mine.photos || [])) pushPhoto("Mine", p)
     for (const s of sections) {
-      for (const p of s.photos) {
-        this.sheetPhotosList.push({ label: s.label, src: p.large || p.medium || p.small })
-      }
+      for (const p of s.photos) pushPhoto(s.label, p)
+    }
+
+    // Fallback: no labeled photos available -> first few general photos.
+    if (!this.sheetPhotosList.length) {
+      try {
+        const near = await getObservationPhotos(taxonId, { perPage: 6, ...locationOpts })
+        for (const p of near.photos.slice(0, 6)) pushPhoto("Photos", p)
+      } catch { /* ignore */ }
+    }
+    if (!this.sheetPhotosList.length) {
+      try {
+        const all = await getObservationPhotos(taxonId, { perPage: 6 })
+        for (const p of all.photos.slice(0, 6)) pushPhoto("Photos", p)
+      } catch { /* ignore */ }
     }
   }
 
