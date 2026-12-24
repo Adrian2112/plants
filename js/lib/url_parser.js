@@ -17,8 +17,17 @@ export function parseInput(input) {
     return { type: "error", message: "Couldn't parse that iNaturalist URL. Try a taxon or observation link." }
   }
 
-  const merlinMatch = trimmed.match(/merlinbirds\.org\/species\/([^?#/]+)/)
+  const merlinMatch = trimmed.match(/(?:merlinbirds\.org|ebird\.org)\/species\/([^?#/]+)/)
   if (merlinMatch) return { type: "merlin_species", value: merlinMatch[1] }
+
+  const wikiMatch = trimmed.match(/\/\/([a-z][a-z-]*?)(?:\.m)?\.wikipedia\.org\/wiki\/([^?#]+)/) ||
+    trimmed.match(/wikipedia\.org\/wiki\/([^?#]+)/)
+  if (wikiMatch) {
+    const hasLang = wikiMatch.length > 2
+    const rawTitle = decodeURIComponent(hasLang ? wikiMatch[2] : wikiMatch[1]).replace(/_/g, " ")
+    const title = rawTitle.replace(/\s*\([^)]*\)\s*$/, "").trim()
+    if (title) return { type: "wikipedia", value: title, lang: hasLang ? wikiMatch[1].split(".")[0] : "en" }
+  }
 
   return { type: "search", value: trimmed }
 }

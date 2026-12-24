@@ -4,6 +4,21 @@ import { searchTaxa, getTaxon, getObservation } from "../services/inat_api.js"
 import { getEbirdSciName } from "../services/ebird_api.js"
 import { getPrimaryLanguage } from "../services/settings_service.js"
 
+// Fallback for Wikipedia titles iNat search can't match: pull the
+// binomial out of the article summary lead, e.g.
+// "The great-tailed grackle (Quiscalus mexicanus) is ..."
+async function wikipediaSciName(title, lang = "en") {
+  try {
+    const res = await fetch(`https://${lang}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title)}`)
+    if (!res.ok) return null
+    const data = await res.json()
+    const m = (data.extract || "").match(/\(([A-Z][a-z]{2,}\s[a-z][a-z-]+)\)/)
+    return m ? m[1] : null
+  } catch {
+    return null
+  }
+}
+
 export default class extends Controller {
   static targets = ["input", "results", "error"]
 
@@ -68,6 +83,8 @@ export default class extends Controller {
     }
     if (parsed.type === "merlin_species") {
       await this.resolveMerlin(parsed.value)
+    } else if (parsed.type === "wikipedia") {
+      await this.resolveWikipedia(parsed)
     } else {
       await this.resolve(parsed, addToHistory)
     }
@@ -97,6 +114,15 @@ export default class extends Controller {
       await this.showAutocomplete(parsed.value, input)
     } else if (parsed.type === "merlin_species") {
       await this.resolveMerlin(parsed.value)
+    } else if (parsed.type === "wikipedia") {
+      await this.resolveWikipedia(parsed)
+    } else if (this.navigateTo) {
+      try {
+        const taxonId = await this.toTaxonId(parsed)
+        window.location.href = `${this.navigateTo}?taxon_id=${taxonId}`
+      } catch (e) {
+        this.showError(e.message)
+      }
     } else {
       await this.resolve(parsed)
     }
@@ -114,20 +140,40 @@ export default class extends Controller {
       if (!results.length) throw new Error(`No iNaturalist taxon found for "${sciName}".`)
       return results[0].id
     }
+    if (parsed.type === "wikipedia") {
+      const byTitle = await searchTaxa(parsed.value, getPrimaryLanguage(), null)
+      if (byTitle.length) return byTitle[0].id
+      const sciName = await wikipediaSciName(parsed.value, parsed.lang || "en")
+      if (sciName) {
+        const bySci = await searchTaxa(sciName, getPrimaryLanguage(), null)
+        if (bySci.length) return bySci[0].id
+      }
+      throw new Error(`No iNaturalist taxon found for "${parsed.value}".`)
+    }
     throw new Error("Unrecognised input.")
   }
 
-  async resolveMerlin(speciesCode) {
+  async navigateOrResolve(parsed) {
     this.clearError()
     this.dispatch("loading")
     try {
-      const sciName = await getEbirdSciName(speciesCode)
-      const results = await searchTaxa(sciName, getPrimaryLanguage(), null)
-      if (!results.length) throw new Error(`No iNaturalist taxon found for "${sciName}".`)
-      await this.resolve({ type: "taxon_id", value: results[0].id }, true)
+      const taxonId = await this.toTaxonId(parsed)
+      if (this.navigateTo) {
+        window.location.href = `${this.navigateTo}?taxon_id=${taxonId}`
+        return
+      }
+      await this.resolve({ type: "taxon_id", value: taxonId }, true)
     } catch (e) {
       this.showError(e.message)
     }
+  }
+
+  async resolveMerlin(speciesCode) {
+    await this.navigateOrResolve({ type: "merlin_species", value: speciesCode })
+  }
+
+  async resolveWikipedia(parsed) {
+    await this.navigateOrResolve(parsed)
   }
 
   async showAutocomplete(query, input = this.activeInput) {
