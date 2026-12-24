@@ -1,14 +1,16 @@
 import { Controller } from "@hotwired/stimulus"
-import { getSounds } from "../services/xeno_canto_api.js"
+import { getSounds, sortRecordings } from "../services/xeno_canto_api.js"
 import { getXenoCantoApiKey } from "../services/settings_service.js"
 import { getActiveCoords } from "../services/location_service.js"
 
 export default class extends Controller {
-  static targets = ["container", "grid", "loadMore"]
+  static targets = ["container", "grid", "loadMore", "sort"]
 
   connect() {
     this.sciName = null
     this.activeAudio = null
+    this.recordings = []
+    this.sortMode = "best"
   }
 
   show({ detail: { taxon } }) {
@@ -32,9 +34,15 @@ export default class extends Controller {
     this.loadSounds()
   }
 
+  onSortChange(event) {
+    this.sortMode = event.currentTarget.value
+    if (this.recordings.length) this.renderSounds()
+  }
+
   async loadSounds() {
     try {
       const { recordings } = await getSounds(this.sciName, getActiveCoords())
+      this.recordings = recordings
 
       if (recordings.length === 0) {
         this.containerTarget.style.display = "none"
@@ -42,26 +50,33 @@ export default class extends Controller {
         return
       }
 
-      this.gridTarget.innerHTML = ""
-      this.gridTarget.insertAdjacentHTML("beforeend", recordings.map(r => `
-        <div class="sound-item">
-          <div class="sound-info">
-            ${r.loc ? `<div class="is-size-7">${r.loc}</div>` : ""}
-            <div class="has-text-grey is-size-7">${[r.date, r.rec].filter(Boolean).join(" · ")}</div>
-          </div>
-          <div class="sound-play-group">
-            <span class="has-text-grey is-size-7">${formatLength(r.length)}</span>
-            <button class="sound-play-btn" data-file="${r.file}" data-action="click->sounds#togglePlay" aria-label="Play">▶</button>
-          </div>
-        </div>
-      `).join(""))
-
+      if (this.hasSortTarget) this.sortMode = this.sortTarget.value || "best"
+      this.renderSounds()
       this.loadMoreTarget.style.display = "none"
       this.setNavLink(true)
     } catch {
       this.containerTarget.style.display = "none"
       this.setNavLink(false)
     }
+  }
+
+  renderSounds() {
+    const sorted = sortRecordings(this.recordings, this.sortMode).slice(0, 5)
+    this.gridTarget.innerHTML = sorted.map(r => {
+      const locLine = [r.loc, r.distanceKm != null ? `${formatDistance(r.distanceKm)} away` : ""]
+        .filter(Boolean).join(" · ")
+      return `
+        <div class="sound-item">
+          <div class="sound-info">
+            ${locLine ? `<div class="is-size-7">${locLine}</div>` : ""}
+            <div class="has-text-grey is-size-7">${[r.q ? `Quality ${r.q}` : "", r.date, r.rec].filter(Boolean).join(" · ")}</div>
+          </div>
+          <div class="sound-play-group">
+            <span class="has-text-grey is-size-7">${formatLength(r.length)}</span>
+            <button class="sound-play-btn" data-file="${r.file}" data-action="click->sounds#togglePlay" aria-label="Play">▶</button>
+          </div>
+        </div>`
+    }).join("")
   }
 
   togglePlay(event) {
@@ -110,4 +125,10 @@ function formatLength(len) {
   const parts = len.split(":")
   if (parts.length === 2) return `${parts[0]}m${parts[1]}s`
   return len
+}
+
+function formatDistance(km) {
+  if (km < 1) return "<1 km"
+  if (km < 10) return `${km.toFixed(1)} km`
+  return `${Math.round(km).toLocaleString()} km`
 }

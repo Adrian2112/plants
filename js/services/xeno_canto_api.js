@@ -26,29 +26,96 @@ function haversineKm(lat1, lng1, lat2, lng2) {
   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
 }
 
-function proximityTier(rec, coords) {
-  if (!coords || !rec.lat || !rec.lng) return 3
-  const km = haversineKm(coords.lat, coords.lng, parseFloat(rec.lat), parseFloat(rec.lng))
-  if (km < 500)  return 0
-  if (km < 2000) return 1
+function recordingCoords(rec) {
+  const lat = parseFloat(rec.lat ?? rec.latitude)
+  const lng = parseFloat(rec.lng ?? rec.lon ?? rec.longitude)
+  return Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : null
+}
+
+function proximityTier(rec) {
+  if (rec.distanceKm == null) return 3
+  if (rec.distanceKm < 500)  return 0
+  if (rec.distanceKm < 2000) return 1
   return 2
+}
+
+function queryUrl(query, apiKey) {
+  return `${BASE}/recordings?query=${encodeURIComponent(query)}&page=1&per_page=100&key=${apiKey}`
 }
 
 export async function getSounds(sciName, coords = null) {
   const apiKey = getXenoCantoApiKey()
   if (!apiKey) throw new Error("Xeno-canto API key not set in Settings.")
-  const encodedName = sciName.replace(/ /g, "%20")
-  const query = `sp:%22${encodedName}%22+q:%22%3ED%22`
-  const url = `${BASE}/recordings?query=${query}&page=1&per_page=100&key=${apiKey}`
-  const data = await apiFetch(url)
-  const sorted = (data.recordings || [])
-    .sort((a, b) => {
-      const qA = QUALITY_RANK[a.q] ?? 9
-      const qB = QUALITY_RANK[b.q] ?? 9
-      const pA = proximityTier(a, coords)
-      const pB = proximityTier(b, coords)
-      return (qA + pA) - (qB + pB)
+  const baseParts = [`sp:"${sciName}"`, `q:">D"`]
+
+  // Always fetch the global top 100; when we have a location also query
+  // a ~1° (~111 km) bounding box so genuinely nearby recordings are
+  // included even for species with thousands of global recordings.
+  const queries = [baseParts.join(" ")]
+  if (coords) {
+    const lat = parseFloat(coords.lat)
+    const lng = parseFloat(coords.lng)
+    if (Number.isFinite(lat) && Number.isFinite(lng)) {
+      const d = 1
+      const latMin = Math.max(-90, lat - d).toFixed(4)
+      const latMax = Math.min(90, lat + d).toFixed(4)
+      const lonMin = Math.max(-180, lng - d).toFixed(4)
+      const lonMax = Math.min(180, lng + d).toFixed(4)
+      queries.push([...baseParts, `box:${latMin},${lonMin},${latMax},${lonMax}`].join(" "))
+    }
+  }
+
+  const responses = await Promise.all(queries.map(async (q, i) => {
+    try {
+      return await apiFetch(queryUrl(q, apiKey))
+    } catch (e) {
+      if (i === 0) throw e
+      return { recordings: [] }
+    }
+  }))
+
+  const byId = new Map()
+  for (const data of responses) {
+    for (const rec of (data.recordings || [])) {
+      const key = rec.id ?? rec.file ?? `${rec.rec}|${rec.date}|${rec.loc}`
+      if (!byId.has(key)) byId.set(key, rec)
+    }
+  }
+
+  const userLat = coords ? parseFloat(coords.lat) : null
+  const userLng = coords ? parseFloat(coords.lng) : null
+  const recordings = [...byId.values()].map(rec => {
+    const c = recordingCoords(rec)
+    const distanceKm = (c && Number.isFinite(userLat) && Number.isFinite(userLng))
+      ? haversineKm(userLat, userLng, c.lat, c.lng)
+      : null
+    return { ...rec, distanceKm }
+  })
+
+  return { recordings }
+}
+
+export function sortRecordings(recordings, mode = "best") {
+  const quality = (r) => QUALITY_RANK[r.q] ?? 9
+  const dist = (r) => r.distanceKm ?? Infinity
+  const time = (r) => {
+    const t = Date.parse(r.date)
+    return Number.isFinite(t) ? t : -Infinity
+  }
+  const list = [...recordings]
+  if (mode === "distance") {
+    list.sort((a, b) => (dist(a) - dist(b)) || (quality(a) - quality(b)))
+  } else if (mode === "quality") {
+    list.sort((a, b) => (quality(a) - quality(b)) || (dist(a) - dist(b)))
+  } else if (mode === "recent") {
+    list.sort((a, b) => (time(b) - time(a)) || (quality(a) - quality(b)) || (dist(a) - dist(b)))
+  } else {
+    // Best match: quality rank + rough proximity tier
+    list.sort((a, b) => {
+      const sA = quality(a) + proximityTier(a)
+      const sB = quality(b) + proximityTier(b)
+      return (sA - sB) || (dist(a) - dist(b)) || (quality(a) - quality(b))
     })
-    .slice(0, 5)
-  return { recordings: sorted }
+  }
+  return list
 }
