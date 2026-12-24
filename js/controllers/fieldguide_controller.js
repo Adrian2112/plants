@@ -1,5 +1,5 @@
 import { Controller } from "@hotwired/stimulus"
-import { getNearbySpecies, getNearbySpeciesForMonth, getUserSpecies, getUserSpeciesGlobal, getUserObservationDates, getHistogram, getObservationPhotos, getRecentObservations, pickDiversePhotos } from "../services/inat_api.js"
+import { getNearbySpecies, getNearbySpeciesForMonth, getUserSpecies, getUserSpeciesGlobal, getUserObservationDates, getHistogram, getObservationPhotos, getRecentObservations, pickDiversePhotos, getRareNearbyBirds } from "../services/inat_api.js"
 import { getActiveCoords, getLocationName, onLocationChange, setActiveLocation } from "../services/location_service.js"
 import { getUsername, getPrimaryLanguage, getSecondaryLanguage, LANGUAGES } from "../services/settings_service.js"
 import { getDisplayName, getFiltersForTaxon } from "../services/taxon_filters.js"
@@ -15,12 +15,14 @@ const TAB_ORDER = ["Birds", "Plants", "Insects", "Mammals", "Reptiles", "Amphibi
 
 const FILTER_LABELS = { all: "All", unseen: "Unseen", seen: "Seen" }
 const SEASON_LABELS = { any: "Any season", inseason: "🌱 In season", soon: "🔜 Coming soon", off: "❄ Off season" }
-const SORT_LABELS   = { popular: "↓ Popular", availability: "↓ Availability", az: "A → Z", unseen: "Unseen first" }
+const SORT_LABELS   = { popular: "↓ Popular", availability: "↓ Availability", az: "A → Z", unseen: "Unseen first", rare: "↑ Rarest first" }
+const ABUNDANCE_LABELS = { all: "Any abundance", common: "Common (100+)", uncommon: "Uncommon (10–99)", rare: "Rare (<10)" }
 
 export default class extends Controller {
   static targets = [
     "tabs", "contents",
-    "filterLabel", "seasonLabel", "sortLabel",
+    "filterLabel", "seasonLabel", "sortLabel", "abundanceLabel",
+    "rarePanel", "rareBadge", "rareList",
     "search", "locationName", "radiusBadge",
     "totalSeen", "totalUnseen", "totalTotal",
     "sheet", "sheetBackdrop", "sheetThumb", "sheetName", "sheetSecondary", "sheetSci", "sheetObs",
@@ -31,6 +33,7 @@ export default class extends Controller {
   static values = {
     filter: { type: String, default: "all" },
     season: { type: String, default: "any" },
+    abundance: { type: String, default: "all" },
     sort:   { type: String, default: "popular" },
     radius: { type: Number, default: 50 },
   }
@@ -96,6 +99,7 @@ export default class extends Controller {
   // ─── Data loading ──────────────────────────────────────────────────────────
 
   showNoLocation() {
+    if (this.hasRarePanelTarget) this.rarePanelTarget.hidden = true
     this.tabsTarget.innerHTML = ""
     this.contentsTarget.innerHTML = `
       <div style="padding:2.5rem 1rem;text-align:center;color:var(--text-muted);">
@@ -187,6 +191,7 @@ export default class extends Controller {
       }
 
       this.render()
+      this.loadRareBirds(lat, lng, radius, locale)
     } catch {
       this.loadSignature = null // allow a later location change to retry
       this.showError()
@@ -219,7 +224,13 @@ export default class extends Controller {
     if (this.seasonValue === "soon")     list = list.filter(({ taxon }) =>  this.soonIds.has(taxon.id))
     if (this.seasonValue === "off")      list = list.filter(({ taxon }) => !this.inSeasonIds.has(taxon.id) && !this.soonIds.has(taxon.id))
 
-    if (this.sortValue === "availability") {
+    if (this.abundanceValue === "common")   list = list.filter(e => e.count >= 100)
+    if (this.abundanceValue === "uncommon") list = list.filter(e => e.count >= 10 && e.count < 100)
+    if (this.abundanceValue === "rare")     list = list.filter(e => e.count < 10)
+
+    if (this.sortValue === "rare") {
+      list.sort((a, b) => a.count - b.count)
+    } else if (this.sortValue === "availability") {
       list.sort((a, b) => {
         const score = t => this.inSeasonIds.has(t.id) ? 2 : this.soonIds.has(t.id) ? 1 : 0
         return score(b.taxon) - score(a.taxon) || b.count - a.count
@@ -244,6 +255,64 @@ export default class extends Controller {
     if (this.hasTotalSeenTarget)   this.totalSeenTarget.textContent   = seen.toLocaleString()
     if (this.hasTotalUnseenTarget) this.totalUnseenTarget.textContent = unseen.toLocaleString()
     if (this.hasTotalTotalTarget)  this.totalTotalTarget.textContent  = total.toLocaleString()
+  }
+
+  async loadRareBirds(lat, lng, radius, locale) {
+    if (!this.hasRarePanelTarget) return
+    try {
+      const results = await getRareNearbyBirds({ lat, lng, radius, locale })
+      const rare = results.filter(r => r.taxon && r.count >= 1 && r.count <= 3)
+      const unseen = rare.filter(r => !this.seenIds.has(r.taxon.id))
+      const list = (unseen.length ? unseen : rare).slice(0, 5)
+      if (!list.length) { this.rarePanelTarget.hidden = true; return }
+      this.rareBadgeTarget.textContent = `${list.length} species`
+      this.rareListTarget.innerHTML = list.map(({ count, taxon }) => {
+        const name      = taxon.preferred_common_name || taxon.name
+        const photo     = taxon.default_photo?.square_url || ""
+        const iconic    = taxon.iconic_taxon_name || ""
+        const seen      = this.seenIds.has(taxon.id)
+        const inSeason  = this.inSeasonIds.has(taxon.id)
+        const soon      = this.soonIds.has(taxon.id)
+        const secondary = this.secondaryNames[taxon.id] || ""
+        const lastSeen  = seen ? (this.seenDates[taxon.id] || "") : ""
+        const pill = inSeason
+          ? `<span class="dex-season-pill is-inseason">🌱 In season</span>`
+          : soon ? `<span class="dex-season-pill is-soon">🔜 Coming soon</span>` : ""
+        return `
+          <a class="panel-block dex-block ${seen ? "is-seen" : ""}"
+             href="#"
+             data-action="click->fieldguide#openSheet"
+             data-taxon-id="${taxon.id}"
+             data-taxon-name="${name}"
+             data-taxon-sci="${taxon.name}"
+             data-taxon-count="${count}"
+             data-taxon-photo="${photo}"
+             data-taxon-seen="${seen}"
+             data-taxon-inseason="${inSeason}"
+             data-taxon-soon="${soon}"
+             data-taxon-secondary="${secondary}"
+             data-taxon-last-seen="${lastSeen}"
+             data-taxon-group="${getDisplayName(iconic)}"
+             data-taxon-iconic="${iconic}">
+            <div class="dex-block-thumb">
+              ${photo ? `<img src="${photo}" alt="${name}" loading="lazy">` : `<span style="font-size:1.4rem;">🦜</span>`}
+              ${seen ? `<span class="dex-seen-dot"></span>` : ""}
+            </div>
+            <div class="dex-block-body">
+              <div class="dex-block-name">${name}</div>
+              ${secondary ? `<div class="bookmark-secondary">${secondary}</div>` : ""}
+              <div class="dex-block-sci">${taxon.name}</div>
+              <div class="dex-block-footer">
+                <span class="dex-block-meta">${count} obs nearby</span>
+                ${pill}
+              </div>
+            </div>
+          </a>`
+      }).join("")
+      this.rarePanelTarget.hidden = false
+    } catch {
+      this.rarePanelTarget.hidden = true
+    }
   }
 
   renderPanel(filtered) {
@@ -447,6 +516,7 @@ export default class extends Controller {
 
   toggleFilterDropdown(e) { e.stopPropagation(); this.toggleDropdown("filterDropdown") }
   toggleSeasonDropdown(e) { e.stopPropagation(); this.toggleDropdown("seasonDropdown") }
+  toggleAbundanceDropdown(e) { e.stopPropagation(); this.toggleDropdown("abundanceDropdown") }
   toggleSortDropdown(e)   { e.stopPropagation(); this.toggleDropdown("sortDropdown")   }
 
   toggleDropdown(id) {
@@ -486,6 +556,16 @@ export default class extends Controller {
     this.sortValue = val
     this.sortLabelTarget.textContent = SORT_LABELS[val] || val
     this.markActive("sortDropdown", val)
+    this.closeAllDropdowns()
+    this.render()
+  }
+
+  setAbundance(e) {
+    e.stopPropagation()
+    const val = e.currentTarget.dataset.value
+    this.abundanceValue = val
+    this.abundanceLabelTarget.textContent = ABUNDANCE_LABELS[val] || val
+    this.markActive("abundanceDropdown", val)
     this.closeAllDropdowns()
     this.render()
   }

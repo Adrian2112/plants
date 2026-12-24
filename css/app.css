@@ -1002,6 +1002,7 @@ p, .content {
   color: var(--text-primary);
 }
 .sound-play-btn:hover { border-color: #4CAF50; color: #4CAF50; }
+.sound-play-btn.sound-download-btn { font-size: 0.65rem; }
 
 /* Notes */
 

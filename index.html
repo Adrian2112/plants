@@ -155,6 +155,15 @@
         </div>
       </details>
 
+      <!-- Rare birds nearby -->
+      <details class="dex-map-panel dex-rare-panel mb-3" data-fieldguide-target="rarePanel" hidden>
+        <summary class="dex-map-summary">
+          <span>🦜 Rare birds nearby</span>
+          <span class="dex-map-radius-badge" data-fieldguide-target="rareBadge"></span>
+        </summary>
+        <div class="dex-map-body" data-fieldguide-target="rareList"></div>
+      </details>
+
       <!-- Filter + sort toolbar -->
       <div class="dex-toolbar mb-3">
 
@@ -202,6 +211,29 @@
           </div>
         </div>
 
+        <!-- Abundance filter -->
+        <div class="dropdown dex-dropdown" id="abundanceDropdown">
+          <div class="dropdown-trigger">
+            <button class="button dex-dd-btn" aria-haspopup="true" aria-controls="abundanceMenu"
+                    data-action="click->fieldguide#toggleAbundanceDropdown">
+              <span data-fieldguide-target="abundanceLabel">Any abundance</span>
+              <span class="dex-dd-caret">▾</span>
+            </button>
+          </div>
+          <div class="dropdown-menu dex-dd-menu" id="abundanceMenu" role="menu">
+            <div class="dropdown-content dex-dd-content">
+              <a class="dropdown-item dex-dd-item is-active"
+                 data-value="all" data-action="click->fieldguide#setAbundance">Any abundance</a>
+              <a class="dropdown-item dex-dd-item"
+                 data-value="common" data-action="click->fieldguide#setAbundance">Common (100+)</a>
+              <a class="dropdown-item dex-dd-item"
+                 data-value="uncommon" data-action="click->fieldguide#setAbundance">Uncommon (10–99)</a>
+              <a class="dropdown-item dex-dd-item"
+                 data-value="rare" data-action="click->fieldguide#setAbundance">Rare (&lt;10)</a>
+            </div>
+          </div>
+        </div>
+
         <!-- Sort dropdown -->
         <div class="dropdown dex-dropdown" id="sortDropdown">
           <div class="dropdown-trigger">
@@ -221,6 +253,8 @@
                  data-value="az" data-action="click->fieldguide#setSort">A → Z</a>
               <a class="dropdown-item dex-dd-item"
                  data-value="unseen" data-action="click->fieldguide#setSort">Unseen first</a>
+              <a class="dropdown-item dex-dd-item"
+                 data-value="rare" data-action="click->fieldguide#setSort">↑ Rarest first</a>
             </div>
           </div>
         </div>

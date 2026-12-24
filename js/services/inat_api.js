@@ -150,6 +150,15 @@ export async function getNearbySpecies({ lat, lng, radius, locale = "en" } = {})
   return sorted
 }
 
+// Rare/notable birds nearby: iNat Aves species_counts sorted by fewest
+// observations in the area. Cached for 24h like other Field Guide data.
+export async function getRareNearbyBirds({ lat, lng, radius, locale = "en", perPage = 30 } = {}) {
+  if (lat == null || lng == null) return []
+  const url = `${BASE}/observations/species_counts?per_page=${perPage}&locale=${locale}&lat=${r2(lat)}&lng=${r2(lng)}&radius=${radius ?? 50}&taxon_id=3&order_by=count&order=asc`
+  const data = await apiFetch(url)
+  return data.results || []
+}
+
 export async function getNearbySpeciesForMonth({ lat, lng, radius, month, locale = "en" } = {}) {
   if (lat == null || lng == null) return []
   let url = `${BASE}/observations/species_counts?per_page=500&locale=${locale}&lat=${r2(lat)}&lng=${r2(lng)}&radius=${radius ?? 50}&month=${month}`

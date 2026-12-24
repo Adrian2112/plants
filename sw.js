@@ -1,7 +1,9 @@
-const CACHE_NAME = "plantscope-v35"
+const CACHE_NAME = "plantscope-v36"
 const API_CACHE = "plantscope-api-v1"
 const IMG_CACHE = "plantscope-img-v1"
+const AUDIO_CACHE = "plantscope-audio-v1"
 const IMG_CACHE_LIMIT = 200
+const AUDIO_CACHE_LIMIT = 40
 const API_TTL_MS = 24 * 60 * 60 * 1000
 
 self.addEventListener("install", () => self.skipWaiting())
@@ -9,7 +11,7 @@ self.addEventListener("install", () => self.skipWaiting())
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches.keys().then(keys =>
-      Promise.all(keys.filter(k => k !== CACHE_NAME && k !== API_CACHE && k !== IMG_CACHE).map(k => caches.delete(k)))
+      Promise.all(keys.filter(k => k !== CACHE_NAME && k !== API_CACHE && k !== IMG_CACHE && k !== AUDIO_CACHE).map(k => caches.delete(k)))
     )
   )
   self.clients.claim()
@@ -26,6 +28,11 @@ self.addEventListener("fetch", (event) => {
 
   if (url.hostname.includes("inaturalist-open-data") || url.hostname.includes("static.inaturalist")) {
     event.respondWith(cacheFirst(request, IMG_CACHE, IMG_CACHE_LIMIT))
+    return
+  }
+
+  if (url.hostname.includes("xeno-canto.org")) {
+    event.respondWith(cacheFirst(request, AUDIO_CACHE, AUDIO_CACHE_LIMIT))
     return
   }
 
@@ -98,7 +105,8 @@ async function cacheFirst(request, cacheName, limit) {
 
   try {
     const res = await fetch(request)
-    if (res.ok) {
+    // opaque (no-cors) audio/images have status 0 but are still cacheable
+    if (res.ok || res.type === "opaque") {
       const cache = await caches.open(cacheName)
       await cache.put(request, res.clone())
       if (limit) trimCache(cacheName, limit)

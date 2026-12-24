@@ -178,15 +178,29 @@
 
       <div id="section-sounds" data-controller="sounds" data-action="search:loaded@document->sounds#show" data-sounds-target="container" style="display:none;">
         <div class="box mt-4">
-          <div class="is-flex is-justify-content-space-between is-align-items-center mb-3">
+          <div class="is-flex is-justify-content-space-between is-align-items-center mb-3" style="gap:0.5rem;flex-wrap:wrap;">
             <h2 class="title is-5 mb-0">Sounds</h2>
-            <div class="select is-small">
-              <select data-sounds-target="sort" data-action="change->sounds#onSortChange">
-                <option value="best">Best match</option>
-                <option value="distance">Closest</option>
-                <option value="quality">Top quality</option>
-                <option value="recent">Most recent</option>
-              </select>
+            <div class="is-flex is-align-items-center" style="gap:0.4rem;flex-wrap:wrap;">
+              <div class="select is-small" data-sounds-target="typeWrap" hidden>
+                <select data-sounds-target="type" data-action="change->sounds#onTypeChange">
+                  <option value="all">All types</option>
+                </select>
+              </div>
+              <div class="select is-small">
+                <select data-sounds-target="quality" data-action="change->sounds#onQualityChange">
+                  <option value="all">Any quality</option>
+                  <option value="A">Quality A</option>
+                  <option value="AB">Quality A–B</option>
+                </select>
+              </div>
+              <div class="select is-small">
+                <select data-sounds-target="sort" data-action="change->sounds#onSortChange">
+                  <option value="best">Best match</option>
+                  <option value="distance">Closest</option>
+                  <option value="quality">Top quality</option>
+                  <option value="recent">Most recent</option>
+                </select>
+              </div>
             </div>
           </div>
           <div data-sounds-target="grid"></div>
