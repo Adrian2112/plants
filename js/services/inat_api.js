@@ -243,6 +243,14 @@ export async function getPhenologySpecies({ lat, lng, radius, month, termId, ter
 
 const RECENT_TTL = 5 * 60 * 1000 // "recent" uploads shouldn't sit in cache for 24h
 
+// Individual observations within map bounds (for close-up map pins).
+export async function getObservationsInBounds({ taxonId, swlat, swlng, nelat, nelng, perPage = 100, locale = "en" } = {}) {
+  const r3 = (n) => Math.round(n * 1000) / 1000
+  const url = `${BASE}/observations?taxon_id=${taxonId}&swlat=${r3(swlat)}&swlng=${r3(swlng)}&nelat=${r3(nelat)}&nelng=${r3(nelng)}&per_page=${perPage}&photos=true&quality_grade=research&order_by=observed_on&order=desc&locale=${locale}`
+  const data = await apiFetch(url)
+  return { observations: data.results || [], total: data.total_results ?? 0 }
+}
+
 export async function getRecentObservations({ userLogin, perPage = 100 } = {}) {
   if (!userLogin) return []
   const url = `${BASE}/observations?user_login=${encodeURIComponent(userLogin)}&per_page=${perPage}&order_by=observed_on&order=desc&photos=true`

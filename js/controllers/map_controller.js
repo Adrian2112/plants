@@ -1,19 +1,29 @@
 import { Controller } from "@hotwired/stimulus"
 import { onCoordsReady, getActiveCoords, setActiveLocation, isCustomLocation, isLocationEnabled, onLocationChange } from "../services/location_service.js"
+import { getObservationsInBounds, getLocalizedName } from "../services/inat_api.js"
+import { getPrimaryLanguage, getSecondaryLanguage } from "../services/settings_service.js"
 
 const DEFAULT_CENTER = [20, 0]
 const DEFAULT_ZOOM = 3
 const USER_ZOOM = 8
+const OBSERVATION_MIN_ZOOM = 12
+const OBSERVATION_LIMIT = 100
 
 export default class extends Controller {
-  static targets = ["container", "viewToggle"]
+  static targets = ["container", "viewToggle", "obsHint"]
 
   connect() {
     this.map = null
     this.L = null
     this.heatmapLayer = null
+    this.observationLayer = null
     this.taxonId = null
+    this.speciesName = ""
+    this.speciesSecondary = ""
     this.customMarker = null
+    this.obsTimer = null
+    this.obsRequestId = 0
+    this.secondaryCache = new Map()
     this.cleanupLocationListener = onLocationChange(() => {
       if (!isCustomLocation() && this.customMarker) {
         this.customMarker.remove()
@@ -25,10 +35,18 @@ export default class extends Controller {
 
   disconnect() {
     this.cleanupLocationListener?.()
+    clearTimeout(this.obsTimer)
   }
 
   async show({ detail: { taxon } }) {
     this.taxonId = taxon.id
+    this.speciesName = taxon.preferred_common_name || taxon.name
+
+    if (getSecondaryLanguage()) {
+      getLocalizedName(taxon.id, getSecondaryLanguage())
+        .then(name => { this.speciesSecondary = name || "" })
+        .catch(() => {})
+    }
 
     if (!this.L) this.L = await import("leaflet")
     const L = this.L
@@ -54,6 +72,7 @@ export default class extends Controller {
         this.restoreCustomLocation(L)
       }
       this.locateUser(L)
+      this.map.on("zoomend moveend", () => this.scheduleObservationPins())
     }
 
     this.renderViewToggle()
@@ -67,7 +86,133 @@ export default class extends Controller {
       }).addTo(this.map)
     }
 
+    if (!this.observationLayer) {
+      this.observationLayer = L.layerGroup().addTo(this.map)
+    } else {
+      this.observationLayer.clearLayers()
+    }
+    this.scheduleObservationPins()
+
     setTimeout(() => this.map.invalidateSize(), 100)
+  }
+
+  setObsHint(text) {
+    if (this.hasObsHintTarget) this.obsHintTarget.textContent = text
+  }
+
+  scheduleObservationPins() {
+    clearTimeout(this.obsTimer)
+    if (!this.map || !this.taxonId) return
+    if (this.map.getZoom() < OBSERVATION_MIN_ZOOM) {
+      this.obsRequestId++
+      this.observationLayer?.clearLayers()
+      this.setObsHint("Zoom in to see individual observations")
+      return
+    }
+    this.setObsHint("Loading observations…")
+    this.obsTimer = setTimeout(() => this.loadObservationPins(), 300)
+  }
+
+  async loadObservationPins() {
+    if (!this.map || !this.L || !this.taxonId || !this.observationLayer) return
+    if (this.map.getZoom() < OBSERVATION_MIN_ZOOM) return
+    const bounds = this.map.getBounds()
+    const sw = bounds.getSouthWest()
+    const ne = bounds.getNorthEast()
+    const requestId = ++this.obsRequestId
+    try {
+      const { observations, total } = await getObservationsInBounds({
+        taxonId: this.taxonId,
+        swlat: sw.lat, swlng: sw.lng, nelat: ne.lat, nelng: ne.lng,
+        perPage: OBSERVATION_LIMIT,
+        locale: getPrimaryLanguage(),
+      })
+      if (requestId !== this.obsRequestId) return
+      this.renderObservationPins(observations, total)
+    } catch {
+      if (requestId === this.obsRequestId) this.setObsHint("Could not load observations")
+    }
+  }
+
+  renderObservationPins(observations, total) {
+    const L = this.L
+    this.observationLayer.clearLayers()
+    let shown = 0
+    for (const obs of observations) {
+      const coords = obs.geojson?.coordinates || obs.location?.split(",")?.map(Number).reverse()
+      if (!coords || coords.length < 2) continue
+      const lat = coords[1], lng = coords[0]
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue
+      const marker = L.circleMarker([lat, lng], {
+        radius: 5, color: "#ffffff", weight: 1.5,
+        fillColor: "#4CAF50", fillOpacity: 0.95,
+      })
+      marker.bindPopup(() => this.observationPopupHTML(obs), { maxWidth: 270, minWidth: 220, className: "obs-map-popup" })
+      marker.on("popupopen", (e) => this.loadPopupSecondary(e.popup, obs))
+      marker.addTo(this.observationLayer)
+      shown++
+    }
+    if (!shown) {
+      this.setObsHint("No research-grade observations with photos in this view")
+    } else {
+      const countLabel = total > shown ? `${shown} of ${total.toLocaleString()}` : shown.toLocaleString()
+      this.setObsHint(`${countLabel} observation${shown === 1 ? "" : "s"} in view · tap a pin for details`)
+    }
+  }
+
+  observationPopupHTML(obs) {
+    const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]))
+    const taxon = obs.taxon || {}
+    const sameTaxon = taxon.id === this.taxonId
+    const name = taxon.preferred_common_name || this.speciesName || taxon.name || ""
+    const secondary = sameTaxon ? this.speciesSecondary : ""
+    const sci = taxon.name || ""
+    const photo = obs.photos?.[0]?.url || taxon.default_photo?.square_url || ""
+    const photoSmall = photo ? photo.replace("square", "small") : ""
+    const metaParts = []
+    if (obs.observed_on) metaParts.push(`📅 ${esc(obs.observed_on)}`)
+    if (obs.place_guess) metaParts.push(`📍 ${esc(obs.place_guess)}`)
+    const observer = obs.user?.login || ""
+    return `
+      <div class="map-obs-popup">
+        <div class="map-obs-head">
+          ${photoSmall ? `<img src="${esc(photoSmall)}" alt="${esc(name)}" loading="lazy">` : ""}
+          <div class="map-obs-titles">
+            <div class="map-obs-name">${esc(name)}</div>
+            ${secondary ? `<div class="map-obs-secondary">${esc(secondary)}</div>` : `<div class="map-obs-secondary" style="display:none;"></div>`}
+            ${sci ? `<div class="map-obs-sci">${esc(sci)}</div>` : ""}
+          </div>
+        </div>
+        ${metaParts.length ? `<div class="map-obs-meta">${metaParts.join(" · ")}</div>` : ""}
+        ${observer ? `<div class="map-obs-meta">by ${esc(observer)}</div>` : ""}
+        <a class="map-obs-link" href="https://www.inaturalist.org/observations/${obs.id}" target="_blank" rel="noopener">View on iNaturalist ↗</a>
+      </div>`
+  }
+
+  async loadPopupSecondary(popup, obs) {
+    const taxonId = obs.taxon?.id
+    const secondaryLocale = getSecondaryLanguage()
+    if (!taxonId || !secondaryLocale) return
+    let secondary = this.secondaryCache.get(taxonId)
+    if (secondary === undefined) {
+      secondary = await getLocalizedName(taxonId, secondaryLocale).catch(() => null)
+      this.secondaryCache.set(taxonId, secondary)
+    }
+    if (!secondary) return
+    const primary = obs.taxon?.preferred_common_name || this.speciesName || ""
+    if (secondary === primary) return
+    const root = popup.getElement()
+    if (!root) return
+    let el = root.querySelector(".map-obs-secondary")
+    if (!el) {
+      const nameEl = root.querySelector(".map-obs-name")
+      if (!nameEl) return
+      el = document.createElement("div")
+      el.className = "map-obs-secondary"
+      nameEl.insertAdjacentElement("afterend", el)
+    }
+    el.textContent = secondary
+    el.style.display = ""
   }
 
   renderViewToggle() {

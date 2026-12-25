@@ -18,15 +18,38 @@ function haversineKm(lat1, lng1, lat2, lng2) {
   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
 }
 
+const reverseCache = new Map()
+
+async function reverseGeocodeParts(coords) {
+  const key = `${coords.lat}|${coords.lng}`
+  if (reverseCache.has(key)) return reverseCache.get(key)
+  try {
+    const url = `https://nominatim.openstreetmap.org/reverse?format=json&addressdetails=1&lat=${coords.lat}&lon=${coords.lng}`
+    const data = await fetchJsonCached(url, PLACE_TTL)
+    const a = data.address || {}
+    const parts = [
+      a.city || a.town || a.village || a.municipality || a.county,
+      a.state,
+      a.country,
+    ].filter(Boolean)
+    reverseCache.set(key, parts)
+    return parts
+  } catch {
+    reverseCache.set(key, [])
+    return []
+  }
+}
+
 /**
  * Resolve the active location to iNat place ids, most specific first:
  * [city/state, ..., country, continent]
  */
 export async function getActivePlaceIds() {
-  const name = getLocationName()
-  if (!name) return []
   const coords = getActiveCoords()
-  const parts = String(name).split(",").map(s => s.trim()).filter(Boolean)
+  const storedName = getLocationName()
+  let parts = storedName ? String(storedName).split(",").map(s => s.trim()).filter(Boolean) : []
+  if (!parts.length && coords) parts = await reverseGeocodeParts(coords)
+  if (!parts.length) return []
 
   for (const part of parts) {
     try {
