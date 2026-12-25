@@ -35,8 +35,8 @@ const BIRD_CATEGORIES = [
   { key: "calling", label: "Calling", icon: "📣", xcKey: "call" },
 ]
 
-const INITIAL_ROWS = 6
-const PAGE_SIZE = 12
+const INITIAL_ROWS = 24
+const PAGE_SIZE = 24
 
 export default class extends Controller {
   static targets = [
@@ -88,6 +88,12 @@ export default class extends Controller {
     document.addEventListener("keydown", this.onKeyDown)
     this.bindQvSwipeToClose()
 
+    this.listObserver = typeof IntersectionObserver !== "undefined"
+      ? new IntersectionObserver((entries) => {
+          if (entries.some(e => e.isIntersecting)) this.showMore()
+        }, { rootMargin: "300px 0px" })
+      : null
+
     this.renderHeader()
     this.loadAll()
   }
@@ -97,6 +103,7 @@ export default class extends Controller {
     document.removeEventListener("keydown", this.onKeyDown)
     clearTimeout(this.loadTimer)
     clearTimeout(this.qvTimer)
+    this.listObserver?.disconnect()
     if (this.qvDragHandlers) {
       const { start, move, end } = this.qvDragHandlers
       this.qvTarget.removeEventListener("touchstart", start)
@@ -621,6 +628,7 @@ export default class extends Controller {
     if (!this.hasResultsTarget) return
     const data = this.listData
     if (!data) return
+    this.listObserver?.disconnect()
     const cats = this.categoriesForType(this.currentType())
     const cat = cats.find(c => c.key === this.listCategory) || cats[0]
     const results = data.results
@@ -630,20 +638,24 @@ export default class extends Controller {
     }
     const visible = results.slice(0, this.shown)
     const remaining = results.length - visible.length
-    let actions = `<div class="season-list-actions">`
-    if (remaining > 0) {
-      actions += `<button type="button" class="season-action-btn" data-action="click->seasons#showMore">Show ${Math.min(PAGE_SIZE, remaining)} more</button>`
-      actions += `<button type="button" class="season-action-btn season-action-primary" data-action="click->seasons#openListSheet">View all ${data.total.toLocaleString()} →</button>`
-    } else if (results.length > INITIAL_ROWS) {
-      actions += `<button type="button" class="season-action-btn season-action-primary" data-action="click->seasons#openListSheet">View all ${data.total.toLocaleString()} →</button>`
+    const sentinel = remaining > 0 ? `<div class="season-list-sentinel" aria-hidden="true"></div>` : ""
+    let actions = ""
+    if (results.length > INITIAL_ROWS) {
+      actions = `<div class="season-list-actions">
+        <button type="button" class="season-action-btn season-action-primary" data-action="click->seasons#openListSheet">View all ${data.total.toLocaleString()} →</button>
+      </div>`
     }
-    actions += `</div>`
-    this.resultsTarget.innerHTML = `<div class="season-list-card">${visible.map(item => this.rowHTML(item, cat)).join("")}</div>${actions}`
+    this.resultsTarget.innerHTML = `<div class="season-list-card">${visible.map(item => this.rowHTML(item, cat)).join("")}${sentinel}</div>${actions}`
+    if (remaining > 0) {
+      const el = this.resultsTarget.querySelector(".season-list-sentinel")
+      if (el && this.listObserver) this.listObserver.observe(el)
+    }
   }
 
   showMore() {
     if (!this.listData) return
-    this.shown += PAGE_SIZE
+    if (this.shown >= this.listData.results.length) return
+    this.shown = Math.min(this.listData.results.length, this.shown + PAGE_SIZE)
     this.renderResultRows()
   }
 
