@@ -1,10 +1,11 @@
 import { Controller } from "@hotwired/stimulus"
-import { getNearbySpeciesForMonth, getPhenologySpecies, searchTaxa } from "../services/inat_api.js"
+import { getNearbySpeciesForMonth, getPhenologySpecies, getHistogram, searchTaxa } from "../services/inat_api.js"
 import { getBirdVocalizationsNearby } from "../services/xeno_canto_api.js"
 import { getActiveCoords, getLocationName, onLocationChange } from "../services/location_service.js"
 import { getPrimaryLanguage, getSecondaryLanguage, getXenoCantoApiKey } from "../services/settings_service.js"
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+const MONTH_LETTERS = ["J", "F", "M", "A", "M", "J", "J", "A", "S", "O", "N", "D"]
 
 const TYPES = [
   { key: "plants",     label: "Plants",     icon: "🌿", taxonId: 47126 },
@@ -34,8 +35,16 @@ const BIRD_CATEGORIES = [
   { key: "calling", label: "Calling", icon: "📣", xcKey: "call" },
 ]
 
+const INITIAL_ROWS = 6
+const PAGE_SIZE = 12
+
 export default class extends Controller {
-  static targets = ["location", "monthLabel", "monthPills", "typePills", "summary", "resultsTitle", "results", "qv", "qvBackdrop", "qvThumb", "qvName", "qvSecondary", "qvSci", "qvMeta", "qvFull"]
+  static targets = [
+    "location", "monthLabel", "todayBtn", "pulseScope", "pulsePeak", "monthPills", "typePills",
+    "summary", "resultsTitle", "resultsCount", "results",
+    "qv", "qvBackdrop", "qvThumb", "qvName", "qvSecondary", "qvSci", "qvMeta", "qvFull",
+    "sheet", "sheetBackdrop", "sheetTitle", "sheetSub", "sheetList",
+  ]
 
   connect() {
     this.month = new Date().getMonth() + 1
@@ -46,23 +55,35 @@ export default class extends Controller {
     this.xcCache = new Map()
     this.xcInflight = new Map()
     this.taxonCache = new Map()
+    this.pulseCache = new Map()
+    this.pulseData = null
+    this.pulseRequest = 0
     this.currentCounts = new Map()
     this.countsContextKey = ""
     this.countsRequest = 0
     this.listRequest = 0
     this.loadTimer = null
+    this.shown = INITIAL_ROWS
+    this.listData = null
+    this.listMonth = this.month
+    this.listCategory = this.category
+    this.sheetOpen = false
 
     this.cleanupLocation = onLocationChange(() => {
       this.listCache.clear()
       this.xcCache.clear()
       this.currentCounts.clear()
       this.countsContextKey = ""
+      this.pulseCache.clear()
+      this.pulseData = null
       this.renderHeader()
       this.loadAll()
     })
 
     this.onKeyDown = (e) => {
-      if (e.key === "Escape" && this.hasQvTarget && !this.qvTarget.hidden) this.closeQuickView()
+      if (e.key !== "Escape") return
+      if (this.hasQvTarget && !this.qvTarget.hidden) this.closeQuickView()
+      else if (this.sheetOpen) this.closeListSheet()
     }
     document.addEventListener("keydown", this.onKeyDown)
     this.bindQvSwipeToClose()
@@ -173,22 +194,70 @@ export default class extends Controller {
 
   renderHeader() {
     const name = getLocationName() || "Your location"
+    const type = this.currentType()
+    const currentMonth = new Date().getMonth() + 1
     if (this.hasLocationTarget) this.locationTarget.textContent = name
     if (this.hasMonthLabelTarget) this.monthLabelTarget.textContent = MONTHS[this.month - 1]
-    if (this.hasMonthPillsTarget) {
-      this.monthPillsTarget.innerHTML = MONTHS.map((m, i) => {
-        const num = i + 1
-        const current = num === new Date().getMonth() + 1
-        return `<button type="button" class="season-month-pill ${num === this.month ? "is-active" : ""} ${current ? "is-current" : ""}"
-          data-action="click->seasons#selectMonth" data-month="${num}">${m.slice(0, 3)}</button>`
-      }).join("")
-    }
+    if (this.hasTodayBtnTarget) this.todayBtnTarget.hidden = this.month === currentMonth
+    if (this.hasPulseScopeTarget) this.pulseScopeTarget.textContent = type.label
     if (this.hasTypePillsTarget) {
       this.typePillsTarget.innerHTML = TYPES.map(t =>
         `<button type="button" class="season-type-pill ${t.key === this.typeKey ? "is-active" : ""}"
           data-action="click->seasons#selectType" data-type="${t.key}">${t.icon} ${t.label}</button>`
       ).join("")
     }
+    this.renderMonths()
+  }
+
+  renderMonths() {
+    if (!this.hasMonthPillsTarget) return
+    const currentMonth = new Date().getMonth() + 1
+    const values = this.pulseData
+      ? Array.from({ length: 12 }, (_, i) => Number(this.pulseData?.[i + 1] ?? this.pulseData?.[String(i + 1)] ?? 0) || 0)
+      : null
+    const max = values ? Math.max(...values, 1) : 1
+    this.monthPillsTarget.innerHTML = MONTHS.map((_, i) => {
+      const num = i + 1
+      const h = values ? (values[i] ? Math.max(4, Math.round((values[i] / max) * 20)) : 3) : 5
+      return `<button type="button" class="season-month-btn ${num === this.month ? "is-selected" : ""} ${num === currentMonth ? "is-current" : ""}"
+        data-action="click->seasons#selectMonth" data-month="${num}" aria-label="${MONTHS[i]}">
+        <span class="season-month-bar-wrap"><span class="season-month-bar" style="height:${h}px"></span></span>
+        <span class="season-month-letter">${MONTH_LETTERS[i]}</span>
+      </button>`
+    }).join("")
+    if (this.hasPulsePeakTarget) {
+      if (!values || !values.some(v => v > 0)) {
+        this.pulsePeakTarget.textContent = ""
+      } else {
+        let peakIdx = 0
+        for (let i = 1; i < 12; i++) if (values[i] > values[peakIdx]) peakIdx = i
+        this.pulsePeakTarget.textContent = `Peak · ${MONTHS[peakIdx]}`
+      }
+    }
+  }
+
+  async loadPulse() {
+    const coords = getActiveCoords()
+    if (!coords) return
+    const type = this.currentType()
+    if (!type.taxonId) return
+    const radius = coords.radius ?? 50
+    const key = [type.key, coords.lat, coords.lng, radius].join("|")
+    if (this.pulseCache.has(key)) {
+      this.pulseData = this.pulseCache.get(key)
+      this.renderMonths()
+      return
+    }
+    const requestId = ++this.pulseRequest
+    this.pulseData = null
+    this.renderMonths()
+    try {
+      const data = await getHistogram(type.taxonId, null, null, { lat: coords.lat, lng: coords.lng, radius })
+      if (requestId !== this.pulseRequest) return
+      this.pulseCache.set(key, data || {})
+      this.pulseData = data || {}
+      this.renderMonths()
+    } catch { /* pulse is optional */ }
   }
 
   scheduleLoadAll() {
@@ -200,6 +269,8 @@ export default class extends Controller {
     const m = parseInt(event.currentTarget.dataset.month, 10)
     if (m === this.month) return
     this.month = m
+    this.shown = INITIAL_ROWS
+    this.closeListSheet()
     this.renderHeader()
     this.scheduleLoadAll()
   }
@@ -210,18 +281,24 @@ export default class extends Controller {
     this.typeKey = key
     const type = this.currentType()
     this.category = type.key === "birds" ? "singing" : type.key === "plants" ? "flowering" : "all"
+    this.shown = INITIAL_ROWS
+    this.closeListSheet()
     this.renderHeader()
     this.scheduleLoadAll()
   }
 
   prevMonth() {
     this.month = this.month === 1 ? 12 : this.month - 1
+    this.shown = INITIAL_ROWS
+    this.closeListSheet()
     this.renderHeader()
     this.scheduleLoadAll()
   }
 
   nextMonth() {
     this.month = this.month === 12 ? 1 : this.month + 1
+    this.shown = INITIAL_ROWS
+    this.closeListSheet()
     this.renderHeader()
     this.scheduleLoadAll()
   }
@@ -230,6 +307,8 @@ export default class extends Controller {
     const current = new Date().getMonth() + 1
     if (this.month === current) return
     this.month = current
+    this.shown = INITIAL_ROWS
+    this.closeListSheet()
     this.renderHeader()
     this.scheduleLoadAll()
   }
@@ -238,6 +317,8 @@ export default class extends Controller {
     const key = event.currentTarget.dataset.category
     if (!key || key === this.category) return
     this.category = key
+    this.shown = INITIAL_ROWS
+    this.closeListSheet()
     this.renderSummary([...this.currentCounts.entries()].map(([k, count]) => ({ key: k, count })))
     this.loadList()
   }
@@ -262,6 +343,7 @@ export default class extends Controller {
       this.renderNoLocation()
       return
     }
+    this.loadPulse()
     this.loadCounts()
     this.loadList()
   }
@@ -270,6 +352,7 @@ export default class extends Controller {
     if (this.hasLocationTarget) this.locationTarget.textContent = "No location set"
     if (this.hasSummaryTarget) { this.summaryTarget.innerHTML = ""; this.summaryTarget.style.display = "none" }
     if (this.hasResultsTitleTarget) this.resultsTitleTarget.textContent = "Seasons"
+    if (this.hasResultsCountTarget) this.resultsCountTarget.textContent = ""
     if (this.hasResultsTarget) {
       this.resultsTarget.innerHTML = `
         <div class="season-empty">
@@ -314,7 +397,6 @@ export default class extends Controller {
       this.currentCounts = new Map()
     }
     const requestId = ++this.countsRequest
-    // Show cached/placeholder values immediately
     this.renderSummary([...this.currentCounts.entries()].map(([k, count]) => ({ key: k, count })))
 
     const loadCat = async (cat) => {
@@ -346,7 +428,6 @@ export default class extends Controller {
       }
     }
 
-    // Selected category first; the rest load in the background (max 2 at once)
     const selected = cats.find(c => c.key === this.category) || cats[0]
     await loadCat(selected)
     const rest = cats.filter(c => c.key !== selected.key)
@@ -367,6 +448,7 @@ export default class extends Controller {
       return
     }
     this.summaryTarget.style.display = ""
+    this.summaryTarget.className = "season-summary" + (cats.length === 2 ? " cols-2" : cats.length === 3 ? " cols-3" : "")
     const byKey = new Map((counts || []).map(c => [c.key, c.count]))
     this.summaryTarget.innerHTML = cats.map(cat => {
       const count = byKey.get(cat.key)
@@ -433,6 +515,9 @@ export default class extends Controller {
 
     let data = this.listCache.get(key)
     if (!data) {
+      this.listData = null
+      if (this.hasResultsTitleTarget) this.resultsTitleTarget.innerHTML = `${cat.icon} ${cat.label} in ${MONTHS[ctx.month - 1]}`
+      if (this.hasResultsCountTarget) this.resultsCountTarget.textContent = ""
       if (this.hasResultsTarget) {
         this.resultsTarget.innerHTML = `<div class="season-loading">Loading species…</div>`
       }
@@ -466,6 +551,7 @@ export default class extends Controller {
         if (requestId !== this.listRequest) return
         if (e?.message === "NO_XC_KEY") {
           if (this.hasResultsTitleTarget) this.resultsTitleTarget.innerHTML = `${cat.icon} ${cat.label} in ${MONTHS[ctx.month - 1]}`
+          if (this.hasResultsCountTarget) this.resultsCountTarget.textContent = ""
           if (this.hasResultsTarget) {
             this.resultsTarget.innerHTML = `<div class="season-empty"><p>Add a Xeno-canto API key in <a href="#" data-action="click->settings#open">Settings</a> to see singing and calling birds near you.</p></div>`
           }
@@ -479,51 +565,106 @@ export default class extends Controller {
     this.renderList(data, ctx.month, category)
   }
 
-  renderList({ results, total, secondaryMap }, month, category) {
+  renderList(data, month, category) {
     const cats = this.categoriesForType(this.currentType())
     const cat = cats.find(c => c.key === category) || cats[0]
-    const isXc = category === "singing" || category === "calling"
-    if (this.hasResultsTitleTarget) {
-      const countLabel = total > results.length
-        ? `${results.length} of ${total.toLocaleString()}`
-        : total.toLocaleString()
-      this.resultsTitleTarget.innerHTML = `${cat.icon} ${cat.label} in ${MONTHS[month - 1]} <span class="season-count-label">${countLabel} species</span>`
+    const { results, total } = data
+    this.listData = data
+    this.listMonth = month
+    this.listCategory = category
+    if (this.hasResultsTitleTarget) this.resultsTitleTarget.innerHTML = `${cat.icon} ${cat.label} in ${MONTHS[month - 1]}`
+    if (this.hasResultsCountTarget) {
+      const countLabel = total > results.length ? `${results.length} of ${total.toLocaleString()}` : total.toLocaleString()
+      this.resultsCountTarget.textContent = `${countLabel} species`
     }
+    this.renderResultRows()
+  }
+
+  rowHTML(item, cat) {
+    const { count, taxon } = item
+    const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]))
+    const name = taxon.preferred_common_name || taxon.name
+    const secondary = item.secondaryName || this.listData?.secondaryMap?.[taxon.id] || ""
+    const photo = taxon.default_photo?.square_url || ""
+    const thumb = photo.replace("square", "small")
+    const isXc = this.listCategory === "singing" || this.listCategory === "calling"
+    const meta = isXc
+      ? `${count.toLocaleString()} recording${count === 1 ? "" : "s"} in ${MONTHS[this.listMonth - 1]}`
+      : `${count.toLocaleString()} obs in ${MONTHS[this.listMonth - 1]}`
+    return `
+      <button type="button" class="season-row"
+        data-action="click->seasons#openQuickView"
+        data-taxon-id="${taxon.id}"
+        data-name="${esc(name)}"
+        data-secondary="${esc(secondary)}"
+        data-sci="${esc(taxon.name)}"
+        data-photo="${esc(thumb)}"
+        data-meta="${esc(meta)}"
+        data-icon="${cat.icon}">
+        <span class="season-row-thumb">
+          ${photo ? `<img src="${thumb}" alt="${esc(name)}" loading="lazy">` : `<span>${cat.icon}</span>`}
+        </span>
+        <span class="season-row-body">
+          <span class="season-row-name">${esc(name)}</span>
+          ${secondary ? `<span class="season-row-secondary">${esc(secondary)}</span>` : ""}
+          <span class="season-row-sci">${esc(taxon.name)}</span>
+        </span>
+        <span class="season-row-stat">
+          <span class="season-row-count">${count.toLocaleString()}</span>
+          <span class="season-row-unit">${isXc ? "recordings" : "obs"}</span>
+        </span>
+        <span class="season-row-chev" aria-hidden="true">›</span>
+      </button>`
+  }
+
+  renderResultRows() {
     if (!this.hasResultsTarget) return
+    const data = this.listData
+    if (!data) return
+    const cats = this.categoriesForType(this.currentType())
+    const cat = cats.find(c => c.key === this.listCategory) || cats[0]
+    const results = data.results
     if (!results.length) {
-      this.resultsTarget.innerHTML = `<div class="season-empty"><p>No observations matching ${cat.label.toLowerCase()} nearby in ${MONTHS[month - 1]}.</p></div>`
+      this.resultsTarget.innerHTML = `<div class="season-empty"><p>No observations matching ${cat.label.toLowerCase()} nearby in ${MONTHS[this.listMonth - 1]}.</p></div>`
       return
     }
-    const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]))
-    this.resultsTarget.innerHTML = `<div class="season-grid">` + results.map((item) => {
-      const { count, taxon } = item
-      const name = taxon.preferred_common_name || taxon.name
-      const secondary = item.secondaryName || secondaryMap?.[taxon.id] || ""
-      const photo = taxon.default_photo?.square_url || ""
-      const meta = isXc
-        ? `${count.toLocaleString()} recording${count === 1 ? "" : "s"} in ${MONTHS[month - 1]}`
-        : `${count.toLocaleString()} obs in ${MONTHS[month - 1]}`
-      const thumb = photo.replace("square", "small")
-      return `
-        <button type="button" class="season-species-card"
-          data-action="click->seasons#openQuickView"
-          data-taxon-id="${taxon.id}"
-          data-name="${esc(name)}"
-          data-secondary="${esc(secondary)}"
-          data-sci="${esc(taxon.name)}"
-          data-photo="${esc(thumb)}"
-          data-meta="${esc(meta)}"
-          data-icon="${cat.icon}">
-          <div class="season-species-thumb">
-            ${photo ? `<img src="${thumb}" alt="${esc(name)}" loading="lazy">` : `<span style="font-size:1.8rem;">${cat.icon}</span>`}
-          </div>
-          <div class="season-species-body">
-            <div class="season-species-name">${esc(name)}</div>
-            ${secondary ? `<div class="season-species-secondary">${esc(secondary)}</div>` : ""}
-            <div class="season-species-sci">${esc(taxon.name)}</div>
-            <div class="season-species-meta">${meta}</div>
-          </div>
-        </button>`
-    }).join("") + `</div>`
+    const visible = results.slice(0, this.shown)
+    const remaining = results.length - visible.length
+    let actions = `<div class="season-list-actions">`
+    if (remaining > 0) {
+      actions += `<button type="button" class="season-action-btn" data-action="click->seasons#showMore">Show ${Math.min(PAGE_SIZE, remaining)} more</button>`
+      actions += `<button type="button" class="season-action-btn season-action-primary" data-action="click->seasons#openListSheet">View all ${data.total.toLocaleString()} →</button>`
+    } else if (results.length > INITIAL_ROWS) {
+      actions += `<button type="button" class="season-action-btn season-action-primary" data-action="click->seasons#openListSheet">View all ${data.total.toLocaleString()} →</button>`
+    }
+    actions += `</div>`
+    this.resultsTarget.innerHTML = `<div class="season-list-card">${visible.map(item => this.rowHTML(item, cat)).join("")}</div>${actions}`
+  }
+
+  showMore() {
+    if (!this.listData) return
+    this.shown += PAGE_SIZE
+    this.renderResultRows()
+  }
+
+  openListSheet() {
+    if (!this.listData || !this.hasSheetTarget) return
+    const cats = this.categoriesForType(this.currentType())
+    const cat = cats.find(c => c.key === this.listCategory) || cats[0]
+    const { results, total } = this.listData
+    this.sheetTitleTarget.innerHTML = `<span aria-hidden="true">${cat.icon}</span> ${cat.label} <span class="in">in ${MONTHS[this.listMonth - 1]}</span>`
+    this.sheetSubTarget.textContent = `${total.toLocaleString()} species · sorted by observations`
+    this.sheetListTarget.innerHTML = results.map(item => this.rowHTML(item, cat)).join("")
+    this.sheetTarget.hidden = false
+    this.sheetBackdropTarget.hidden = false
+    this.sheetOpen = true
+    this.sheetTarget.querySelector(".season-sheet-scroll").scrollTop = 0
+  }
+
+  closeListSheet() {
+    if (!this.hasSheetTarget) return
+    this.sheetOpen = false
+    this.sheetTarget.hidden = true
+    this.sheetBackdropTarget.hidden = true
   }
 }

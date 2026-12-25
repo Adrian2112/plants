@@ -103,9 +103,9 @@
       <div class="autocomplete-results is-hidden-desktop" data-search-target="results"></div>
 
       <div data-controller="seasons">
-        <div class="season-hero">
-          <div>
-            <h1 class="season-title">📅 Seasons</h1>
+        <div class="season-topline">
+          <div class="season-title-wrap">
+            <h1 class="season-title">Seasons</h1>
             <div class="season-location">📍 <span data-seasons-target="location">Your location</span></div>
           </div>
           <div class="season-month-nav">
@@ -113,21 +113,29 @@
             <div class="season-month-name" data-seasons-target="monthLabel">—</div>
             <button class="season-nav-btn" type="button" aria-label="Next month" data-action="click->seasons#nextMonth">›</button>
           </div>
+          <button class="season-today-btn" type="button" data-seasons-target="todayBtn" data-action="click->seasons#resetMonth" hidden>Today</button>
         </div>
 
-        <div class="season-month-bar">
-          <div class="season-month-pills" data-seasons-target="monthPills"></div>
-          <button class="season-today-btn" type="button" data-action="click->seasons#resetMonth">This month</button>
-        </div>
+        <section class="season-deck">
+          <div class="season-pulse-card">
+            <div class="season-pulse-head">
+              <span>Season pulse · <span data-seasons-target="pulseScope">Plants</span></span>
+              <span class="season-pulse-peak" data-seasons-target="pulsePeak"></span>
+            </div>
+            <div class="season-months" data-seasons-target="monthPills"></div>
+          </div>
+          <div class="season-type-pills" data-seasons-target="typePills"></div>
+        </section>
 
-        <div class="season-type-pills" data-seasons-target="typePills"></div>
+        <section class="season-summary" data-seasons-target="summary"></section>
 
-        <div class="season-summary" data-seasons-target="summary"></div>
-
-        <div class="season-list-head">
-          <h2 class="season-results-title" data-seasons-target="resultsTitle">Seasons</h2>
-        </div>
-        <div class="season-results" data-seasons-target="results"></div>
+        <section class="season-list-section">
+          <div class="season-list-head">
+            <h2 class="season-results-title" data-seasons-target="resultsTitle">Seasons</h2>
+            <span class="season-count-label" data-seasons-target="resultsCount"></span>
+          </div>
+          <div class="season-results" data-seasons-target="results"></div>
+        </section>
 
         <!-- Quick view species sheet -->
         <div class="season-qv-backdrop" data-seasons-target="qvBackdrop" data-action="click->seasons#closeQuickView" hidden></div>
@@ -142,6 +150,22 @@
           <div class="season-qv-actions">
             <a class="button is-success" data-seasons-target="qvFull" href="#">View full species page →</a>
             <button class="button" type="button" data-action="click->seasons#closeQuickView">Close</button>
+          </div>
+        </section>
+
+        <!-- Full species list sheet -->
+        <div class="season-qv-backdrop season-sheet-backdrop" data-seasons-target="sheetBackdrop" data-action="click->seasons#closeListSheet" hidden></div>
+        <section class="season-sheet" data-seasons-target="sheet" role="dialog" aria-modal="true" aria-labelledby="seasonSheetTitle" hidden>
+          <div class="season-sheet-handle" aria-hidden="true"></div>
+          <div class="season-sheet-head">
+            <div class="season-sheet-titles">
+              <div class="season-sheet-title" id="seasonSheetTitle" data-seasons-target="sheetTitle"></div>
+              <div class="season-sheet-sub" data-seasons-target="sheetSub"></div>
+            </div>
+            <button class="season-sheet-close" type="button" data-action="click->seasons#closeListSheet" aria-label="Close list">✕</button>
+          </div>
+          <div class="season-sheet-scroll">
+            <div class="season-sheet-list" data-seasons-target="sheetList"></div>
           </div>
         </section>
       </div>

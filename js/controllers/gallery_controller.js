@@ -6,7 +6,7 @@ import { getUsername } from "../services/settings_service.js"
 import { PhotoZoom } from "../lib/photo_zoom.js"
 
 export default class extends Controller {
-  static targets = ["tabs", "grid", "empty", "loadMore", "mineSection", "mineGrid", "lightbox", "lightboxImg", "lightboxCaption"]
+  static targets = ["tabs", "grid", "empty", "loadMore", "mineSection", "mineGrid", "lightbox", "lightboxImg", "lightboxCaption", "fallbackNote"]
 
   connect() {
     this.taxonId = null
@@ -20,6 +20,7 @@ export default class extends Controller {
     this.loadedObservations = 0
     this.totalObservations = 0
     this.batchSize = 12
+    this.usingFallback = false
     this.minePhotos = []
     this.lightboxPhotos = []
     this.lightboxIndex = 0
@@ -70,6 +71,8 @@ export default class extends Controller {
     this.nextObsPage = 1
     this.loadedObservations = 0
     this.totalObservations = 0
+    this.usingFallback = false
+    if (this.hasFallbackNoteTarget) this.fallbackNoteTarget.style.display = "none"
     this.tabsTarget.querySelectorAll("li").forEach((li, i) => li.classList.toggle("is-active", i === index))
     this.gridTarget.innerHTML = this.skeletons()
     this.loadPhotos()
@@ -82,33 +85,53 @@ export default class extends Controller {
 
     const filter = this.filters[this.currentFilter] || this.filters[0]
     const isFirst = this.allPhotos.length === 0
-    const locationOpts = getActiveCoords() || {}
+    let locationOpts = this.usingFallback ? {} : (getActiveCoords() || {})
+    let fallbackTried = this.usingFallback
     try {
-      // Show photos in batches of 12. Observation pages are fetched only
-      // when the buffered photo pool runs low; each observation may have
-      // multiple photos.
-      while (
-        this.photoPool.length - this.poolIndex < this.batchSize &&
-        (this.nextObsPage === 1 || this.loadedObservations < this.totalObservations)
-      ) {
-        const { photos, totalResults, obsCount } = await getObservationPhotos(this.taxonId, {
-          termId: filter.termId,
-          termValueId: filter.termValueId,
-          page: this.nextObsPage,
-          perPage: 30,
-          ...locationOpts,
-        })
-        const fetchedObs = obsCount ?? 0
-        this.totalObservations = totalResults ?? 0
-        this.loadedObservations += fetchedObs
-        this.nextObsPage++
-        this.photoPool.push(...photos)
-        if (!fetchedObs) break
-        if (this.loadedObservations >= this.totalObservations) break
-      }
+      let batch = []
+      while (true) {
+        // Show photos in batches of 12. Observation pages are fetched only
+        // when the buffered photo pool runs low; each observation may have
+        // multiple photos.
+        while (
+          this.photoPool.length - this.poolIndex < this.batchSize &&
+          (this.nextObsPage === 1 || this.loadedObservations < this.totalObservations)
+        ) {
+          const { photos, totalResults, obsCount } = await getObservationPhotos(this.taxonId, {
+            termId: filter.termId,
+            termValueId: filter.termValueId,
+            page: this.nextObsPage,
+            perPage: 30,
+            ...locationOpts,
+          })
+          const fetchedObs = obsCount ?? 0
+          this.totalObservations = totalResults ?? 0
+          this.loadedObservations += fetchedObs
+          this.nextObsPage++
+          this.photoPool.push(...photos)
+          if (!fetchedObs) break
+          if (this.loadedObservations >= this.totalObservations) break
+        }
 
-      const batch = this.photoPool.slice(this.poolIndex, this.poolIndex + this.batchSize)
-      this.poolIndex += batch.length
+        batch = this.photoPool.slice(this.poolIndex, this.poolIndex + this.batchSize)
+
+        if (!batch.length && isFirst && !fallbackTried && locationOpts.lat != null) {
+          // Nothing nearby: automatically retry with global photos
+          this.usingFallback = true
+          fallbackTried = true
+          this.photoPool = []
+          this.poolIndex = 0
+          this.nextObsPage = 1
+          this.loadedObservations = 0
+          this.totalObservations = 0
+          locationOpts = {}
+          if (this.hasFallbackNoteTarget) this.fallbackNoteTarget.style.display = ""
+          continue
+        }
+
+        this.poolIndex += batch.length
+        break
+      }
 
       if (isFirst) this.gridTarget.innerHTML = ""
       if (!batch.length && isFirst) {
