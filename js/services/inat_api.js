@@ -244,9 +244,11 @@ export async function getPhenologySpecies({ lat, lng, radius, month, termId, ter
 const RECENT_TTL = 5 * 60 * 1000 // "recent" uploads shouldn't sit in cache for 24h
 
 // Individual observations within map bounds (for close-up map pins).
-export async function getObservationsInBounds({ taxonId, swlat, swlng, nelat, nelng, perPage = 100, locale = "en" } = {}) {
+export async function getObservationsInBounds({ taxonId, swlat, swlng, nelat, nelng, perPage = 100, locale = "en", qualityGrade = "research" } = {}) {
   const r3 = (n) => Math.round(n * 1000) / 1000
-  const url = `${BASE}/observations?taxon_id=${taxonId}&swlat=${r3(swlat)}&swlng=${r3(swlng)}&nelat=${r3(nelat)}&nelng=${r3(nelng)}&per_page=${perPage}&photos=true&quality_grade=research&order_by=observed_on&order=desc&locale=${locale}`
+  let url = `${BASE}/observations?taxon_id=${taxonId}&swlat=${r3(swlat)}&swlng=${r3(swlng)}&nelat=${r3(nelat)}&nelng=${r3(nelng)}&per_page=${perPage}&photos=true`
+  if (qualityGrade) url += `&quality_grade=${qualityGrade}`
+  url += `&order_by=observed_on&order=desc&locale=${locale}`
   const data = await apiFetch(url)
   return { observations: data.results || [], total: data.total_results ?? 0 }
 }

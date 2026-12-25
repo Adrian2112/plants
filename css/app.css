@@ -909,6 +909,19 @@ a:not(.button):not(.navbar-item):not(.dropdown-item) {
   overflow-wrap: anywhere;
 }
 
+.map-obs-casual-badge {
+  display: inline-block;
+  padding: 0.05rem 0.4rem;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 183, 77, 0.45);
+  background: rgba(255, 152, 0, 0.14);
+  color: #FFB74D;
+  font-size: 0.6rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
 .map-obs-link {
   display: inline-block;
   margin-top: 0.45rem;

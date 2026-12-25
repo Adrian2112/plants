@@ -157,7 +157,12 @@
             <h2 class="title is-5 mb-3">Distribution</h2>
             <div data-map-target="container" style="height:300px;border-radius:4px;"></div>
             <p class="has-text-grey is-size-7 mt-2 mb-0" data-map-target="obsHint">Zoom in to see individual research-grade observations</p>
-            <div data-map-target="viewToggle" class="mt-2"></div>
+            <div class="is-flex is-align-items-center mt-2" style="gap:0.5rem;flex-wrap:wrap;">
+              <div data-map-target="viewToggle"></div>
+              <button class="button is-small is-outlined" type="button" data-map-target="casualToggle"
+                      data-action="click->map#toggleCasual" aria-pressed="false"
+                      style="border-radius:999px;font-size:0.75rem;">Include casual</button>
+            </div>
           </div>
         </div>
       </div>

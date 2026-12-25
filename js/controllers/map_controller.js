@@ -10,7 +10,7 @@ const OBSERVATION_MIN_ZOOM = 12
 const OBSERVATION_LIMIT = 100
 
 export default class extends Controller {
-  static targets = ["container", "viewToggle", "obsHint"]
+  static targets = ["container", "viewToggle", "obsHint", "casualToggle"]
 
   connect() {
     this.map = null
@@ -23,6 +23,7 @@ export default class extends Controller {
     this.customMarker = null
     this.obsTimer = null
     this.obsRequestId = 0
+    this.includeCasual = false
     this.secondaryCache = new Map()
     this.cleanupLocationListener = onLocationChange(() => {
       if (!isCustomLocation() && this.customMarker) {
@@ -77,7 +78,7 @@ export default class extends Controller {
 
     this.renderViewToggle()
 
-    const heatUrl = `https://api.inaturalist.org/v1/heatmap/{z}/{x}/{y}.png?taxon_id=${this.taxonId}&quality_grade=research`
+    const heatUrl = this.heatmapUrl()
     if (this.heatmapLayer) {
       this.heatmapLayer.setUrl(heatUrl)
     } else {
@@ -85,6 +86,7 @@ export default class extends Controller {
         opacity: 0.5, maxZoom: 16, keepBuffer: 0, updateWhenZooming: false,
       }).addTo(this.map)
     }
+    this.renderCasualToggle()
 
     if (!this.observationLayer) {
       this.observationLayer = L.layerGroup().addTo(this.map)
@@ -94,6 +96,27 @@ export default class extends Controller {
     this.scheduleObservationPins()
 
     setTimeout(() => this.map.invalidateSize(), 100)
+  }
+
+  heatmapUrl() {
+    const grade = this.includeCasual ? "" : "&quality_grade=research"
+    return `https://api.inaturalist.org/v1/heatmap/{z}/{x}/{y}.png?taxon_id=${this.taxonId}${grade}`
+  }
+
+  renderCasualToggle() {
+    if (!this.hasCasualToggleTarget) return
+    const btn = this.casualToggleTarget
+    btn.classList.toggle("is-success", this.includeCasual)
+    btn.classList.toggle("is-outlined", !this.includeCasual)
+    btn.setAttribute("aria-pressed", String(this.includeCasual))
+    btn.textContent = this.includeCasual ? "✓ Including casual" : "Include casual"
+  }
+
+  toggleCasual() {
+    this.includeCasual = !this.includeCasual
+    this.renderCasualToggle()
+    if (this.heatmapLayer) this.heatmapLayer.setUrl(this.heatmapUrl())
+    this.scheduleObservationPins()
   }
 
   setObsHint(text) {
@@ -106,7 +129,7 @@ export default class extends Controller {
     if (this.map.getZoom() < OBSERVATION_MIN_ZOOM) {
       this.obsRequestId++
       this.observationLayer?.clearLayers()
-      this.setObsHint("Zoom in to see individual research-grade observations")
+      this.setObsHint(this.includeCasual ? "Zoom in to see individual observations" : "Zoom in to see individual research-grade observations")
       return
     }
     this.setObsHint("Loading observations…")
@@ -126,6 +149,7 @@ export default class extends Controller {
         swlat: sw.lat, swlng: sw.lng, nelat: ne.lat, nelng: ne.lng,
         perPage: OBSERVATION_LIMIT,
         locale: getPrimaryLanguage(),
+        qualityGrade: this.includeCasual ? null : "research",
       })
       if (requestId !== this.obsRequestId) return
       this.renderObservationPins(observations, total)
@@ -143,9 +167,10 @@ export default class extends Controller {
       if (!coords || coords.length < 2) continue
       const lat = coords[1], lng = coords[0]
       if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue
+      const isCasual = obs.quality_grade === "casual"
       const marker = L.circleMarker([lat, lng], {
         radius: 5, color: "#ffffff", weight: 1.5,
-        fillColor: "#4CAF50", fillOpacity: 0.95,
+        fillColor: isCasual ? "#FFB74D" : "#4CAF50", fillOpacity: 0.95,
       })
       marker.bindPopup(() => this.observationPopupHTML(obs), { maxWidth: 270, minWidth: 220, className: "obs-map-popup" })
       marker.on("popupopen", (e) => this.loadPopupSecondary(e.popup, obs))
@@ -185,6 +210,7 @@ export default class extends Controller {
         </div>
         ${metaParts.length ? `<div class="map-obs-meta">${metaParts.join(" · ")}</div>` : ""}
         ${observer ? `<div class="map-obs-meta">by ${esc(observer)}</div>` : ""}
+        ${obs.quality_grade === "casual" ? `<div class="map-obs-meta"><span class="map-obs-casual-badge">Casual</span></div>` : ""}
         <a class="map-obs-link" href="https://www.inaturalist.org/observations/${obs.id}" target="_blank" rel="noopener">View on iNaturalist ↗</a>
       </div>`
   }
