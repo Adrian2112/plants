@@ -77,7 +77,7 @@ export default class extends Controller {
 
     this.renderViewToggle()
 
-    const heatUrl = `https://api.inaturalist.org/v1/heatmap/{z}/{x}/{y}.png?taxon_id=${this.taxonId}`
+    const heatUrl = `https://api.inaturalist.org/v1/heatmap/{z}/{x}/{y}.png?taxon_id=${this.taxonId}&quality_grade=research`
     if (this.heatmapLayer) {
       this.heatmapLayer.setUrl(heatUrl)
     } else {
@@ -106,7 +106,7 @@ export default class extends Controller {
     if (this.map.getZoom() < OBSERVATION_MIN_ZOOM) {
       this.obsRequestId++
       this.observationLayer?.clearLayers()
-      this.setObsHint("Zoom in to see individual observations")
+      this.setObsHint("Zoom in to see individual research-grade observations")
       return
     }
     this.setObsHint("Loading observations…")
