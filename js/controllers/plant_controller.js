@@ -1,7 +1,15 @@
 import { Controller } from "@hotwired/stimulus"
-import { getLocalizedName } from "../services/inat_api.js"
+import { getLocalizedName, getTaxonEstablishment } from "../services/inat_api.js"
 import { getSecondaryLanguage, LANGUAGES } from "../services/settings_service.js"
 import { getEbirdSpeciesCode } from "../services/ebird_api.js"
+
+function statusBadgeHTML(status) {
+  const labels = { native: "Native", endemic: "Endemic", introduced: "Introduced" }
+  const cls = { native: "is-native", endemic: "is-endemic", introduced: "is-introduced" }[status.means] || ""
+  const label = labels[status.means] || (status.means ? status.means[0].toUpperCase() + status.means.slice(1) : "")
+  const place = String(status.place || "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]))
+  return `<span class="taxon-status-badge ${cls}">${label}${place ? ` · ${place}` : ""}</span>`
+}
 
 export default class extends Controller {
   static targets = ["container"]
@@ -50,6 +58,7 @@ export default class extends Controller {
     if (nav) nav.style.display = ""
     this.bindHeroPhoto(taxon)
     this.loadMerlinLink(taxon)
+    this.loadEstablishmentStatus(taxon)
 
     const secondaryLocale = getSecondaryLanguage()
     if (secondaryLocale) {
@@ -112,6 +121,7 @@ export default class extends Controller {
             ${taxon.iconic_taxon_name === "Aves" ? `<span class="merlin-link-slot"></span>` : ""}
           </p>
           <p class="plant-secondary-name is-size-6 has-text-grey-light mb-2" style="${getSecondaryLanguage() ? "" : "display:none;"}"></p>
+          <p class="plant-status-line mb-2" style="display:none;"></p>
           ${ancestors ? `<p class="is-size-7 has-text-grey-light mb-4">${ancestors}</p>` : ""}
           <div class="is-hidden-touch">${aboutBox}</div>
         </div>
@@ -134,6 +144,15 @@ export default class extends Controller {
         this.openHeroPhoto()
       }
     })
+  }
+
+  async loadEstablishmentStatus(taxon) {
+    const status = await getTaxonEstablishment(taxon.id)
+    if (!status) return
+    const line = this.containerTarget.querySelector(".plant-status-line")
+    if (!line) return
+    line.innerHTML = statusBadgeHTML(status)
+    line.style.display = ""
   }
 
   async loadMerlinLink(taxon) {

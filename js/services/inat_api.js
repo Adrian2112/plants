@@ -1,4 +1,5 @@
 import { fetchJsonCached } from "./cache_service.js"
+import { getActivePlaceIds } from "./place_service.js"
 
 const BASE = "https://api.inaturalist.org/v1"
 
@@ -28,6 +29,31 @@ export async function getTaxon(id, locale = "en") {
 export async function getLocalizedName(taxonId, locale) {
   const taxon = await getTaxon(taxonId, locale)
   return taxon?.preferred_common_name || null
+}
+
+// Establishment means (native / endemic / introduced) for the active
+// location, matched against iNat's place checklists on the taxon.
+export async function getTaxonEstablishment(taxonId) {
+  try {
+    const data = await apiFetch(`${BASE}/taxa/${taxonId}?locale=en`)
+    const taxon = data.results?.[0]
+    if (!taxon) return null
+    const placeIds = await getActivePlaceIds()
+    if (!placeIds.length) return null
+    const listed = taxon.listed_taxa || []
+    for (const placeId of placeIds) {
+      const hit = listed.find(x => x && x.establishment_means && x.place && Number(x.place.id) === Number(placeId))
+      if (hit) {
+        return {
+          means: String(hit.establishment_means).toLowerCase(),
+          place: hit.place.display_name || hit.place.name || "",
+        }
+      }
+    }
+    return null
+  } catch {
+    return null
+  }
 }
 
 export async function getHistogram(taxonId, termId, termValueId, { lat, lng, radius } = {}) {

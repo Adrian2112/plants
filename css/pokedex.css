@@ -656,6 +656,14 @@
   margin: 0.7rem auto 0;
 }
 
+.dex-sheet-handle::after {
+  content: "";
+  display: block;
+  width: 60px;
+  height: 28px;
+  margin: -12px auto 0;
+}
+
 .dex-sheet-content {
   padding: 1rem 1.25rem 2.5rem;
 }

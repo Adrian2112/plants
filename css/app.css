@@ -682,6 +682,39 @@ a:not(.button):not(.navbar-item):not(.dropdown-item) {
   flex-shrink: 0;
 }
 
+/* Native / endemic / introduced badge */
+
+.taxon-status-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  font-size: 0.68rem;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+.taxon-status-badge.is-native {
+  color: #81C784;
+  border-color: rgba(76, 175, 80, 0.45);
+  background: rgba(76, 175, 80, 0.12);
+}
+.taxon-status-badge.is-endemic {
+  color: #64B5F6;
+  border-color: rgba(100, 181, 246, 0.45);
+  background: rgba(100, 181, 246, 0.12);
+}
+.taxon-status-badge.is-introduced {
+  color: #FFB74D;
+  border-color: rgba(255, 152, 0, 0.45);
+  background: rgba(255, 152, 0, 0.12);
+}
+.dex-sheet-badges .taxon-status-badge {
+  margin-left: 0;
+}
+
 /* Full-view hero photo lightbox */
 
 .plant-hero-image.is-clickable {

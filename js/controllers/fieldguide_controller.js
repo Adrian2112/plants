@@ -1,5 +1,5 @@
 import { Controller } from "@hotwired/stimulus"
-import { getNearbySpecies, getNearbySpeciesForMonth, getUserSpecies, getUserSpeciesGlobal, getLocalizedName, getHistogram, getObservationPhotos, getRecentObservations, pickDiversePhotos } from "../services/inat_api.js"
+import { getNearbySpecies, getNearbySpeciesForMonth, getUserSpecies, getUserSpeciesGlobal, getLocalizedName, getTaxonEstablishment, getHistogram, getObservationPhotos, getRecentObservations, pickDiversePhotos } from "../services/inat_api.js"
 import { getActiveCoords, getLocationName, onLocationChange, setActiveLocation } from "../services/location_service.js"
 import { getUsername, getPrimaryLanguage, getSecondaryLanguage, LANGUAGES } from "../services/settings_service.js"
 import { getDisplayName, getFiltersForTaxon } from "../services/taxon_filters.js"
@@ -55,6 +55,8 @@ export default class extends Controller {
       onTap: () => this.nextSheetPhoto(),
     })
 
+    this.bindSheetSwipeToClose()
+
     this.closeDropdownsOnOutsideClick = () => this.closeAllDropdowns()
     document.addEventListener("click", this.closeDropdownsOnOutsideClick)
 
@@ -75,6 +77,83 @@ export default class extends Controller {
     this.cleanupLocation?.()
     document.removeEventListener("click", this.closeDropdownsOnOutsideClick)
     this.sheetPhotoZoom?.destroy()
+    clearTimeout(this.sheetCloseTimer)
+    clearTimeout(this.sheetSnapTimer)
+    if (this.sheetDragHandlers) {
+      const { start, move, end } = this.sheetDragHandlers
+      this.sheetTarget.removeEventListener("touchstart", start)
+      this.sheetTarget.removeEventListener("touchmove", move)
+      this.sheetTarget.removeEventListener("touchend", end)
+      this.sheetTarget.removeEventListener("touchcancel", end)
+    }
+  }
+
+  // Swipe the quick-view sheet down to dismiss it
+  bindSheetSwipeToClose() {
+    const sheet = this.sheetTarget
+    const start = (e) => {
+      if (!sheet.classList.contains("is-open") || e.touches.length !== 1) return
+      if (e.target.closest("button, a, input, select, textarea, .leaflet-container")) return
+      const t = e.touches[0]
+      this.sheetDrag = { startY: t.clientY, startX: t.clientX, lastY: t.clientY, startTime: Date.now(), dragging: false }
+      clearTimeout(this.sheetSnapTimer)
+      clearTimeout(this.sheetCloseTimer)
+    }
+    const move = (e) => {
+      const d = this.sheetDrag
+      if (!d || e.touches.length !== 1) return
+      const t = e.touches[0]
+      const dy = t.clientY - d.startY
+      const dx = t.clientX - d.startX
+      if (!d.dragging) {
+        if (Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > 8) { this.sheetDrag = null; return }
+        if (dy <= 0 || sheet.scrollTop > 0) {
+          if (dy < -4) this.sheetDrag = null
+          return
+        }
+        if (dy > 6) {
+          d.dragging = true
+          sheet.style.transition = "none"
+        }
+      }
+      if (!d.dragging) return
+      e.preventDefault()
+      d.lastY = t.clientY
+      const resisted = dy > 160 ? 160 + (dy - 160) * 0.35 : dy
+      sheet.style.transform = `translateY(${resisted}px)`
+    }
+    const end = () => {
+      const d = this.sheetDrag
+      this.sheetDrag = null
+      if (!d || !d.dragging) return
+      const dy = d.lastY - d.startY
+      const elapsed = Math.max(1, Date.now() - d.startTime)
+      const velocity = dy / elapsed
+      const shouldClose = dy > 90 || (dy > 45 && velocity > 0.6)
+      if (shouldClose) {
+        sheet.style.transition = "transform 0.2s ease"
+        sheet.style.transform = "translateY(110%)"
+        this.sheetCloseTimer = setTimeout(() => {
+          sheet.style.transition = ""
+          sheet.style.transform = ""
+          this.closeSheet()
+        }, 200)
+      } else {
+        sheet.style.transition = "transform 0.22s ease"
+        sheet.style.transform = "translateY(0)"
+        this.sheetSnapTimer = setTimeout(() => {
+          if (sheet.classList.contains("is-open")) {
+            sheet.style.transition = ""
+            sheet.style.transform = ""
+          }
+        }, 220)
+      }
+    }
+    this.sheetDragHandlers = { start, move, end }
+    sheet.addEventListener("touchstart", start, { passive: true })
+    sheet.addEventListener("touchmove", move, { passive: false })
+    sheet.addEventListener("touchend", end, { passive: true })
+    sheet.addEventListener("touchcancel", end, { passive: true })
   }
 
   // ─── Location UI ───────────────────────────────────────────────────────────
@@ -600,6 +679,7 @@ export default class extends Controller {
       : ""
 
     this.sheetBadgesTarget.innerHTML = `${seenBadge}${seasonBadge}`
+    this.loadSheetEstablishment(taxonId)
 
     this.sheetChartTarget.innerHTML =
       `<div style="color:var(--text-muted);font-size:0.75rem;text-align:center;padding-top:0.5rem;">Loading…</div>`
@@ -618,6 +698,11 @@ export default class extends Controller {
   }
 
   closeSheet() {
+    clearTimeout(this.sheetCloseTimer)
+    clearTimeout(this.sheetSnapTimer)
+    this.sheetTarget.style.transition = ""
+    this.sheetTarget.style.transform = ""
+    this.sheetDrag = null
     this.sheetTarget.classList.remove("is-open")
     this.sheetBackdropTarget.classList.remove("is-open")
     this.sheetLightboxTarget.hidden = true
@@ -747,6 +832,17 @@ export default class extends Controller {
   closeSheetPhoto() {
     this.sheetPhotoZoom?.reset()
     this.sheetLightboxTarget.hidden = true
+  }
+
+  async loadSheetEstablishment(taxonId) {
+    const status = await getTaxonEstablishment(taxonId)
+    if (!status || this.sheetTaxonId !== taxonId) return
+    const labels = { native: "Native", endemic: "Endemic", introduced: "Introduced" }
+    const cls = { native: "is-native", endemic: "is-endemic", introduced: "is-introduced" }[status.means] || ""
+    const label = labels[status.means] || (status.means ? status.means[0].toUpperCase() + status.means.slice(1) : "")
+    const place = String(status.place || "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]))
+    this.sheetBadgesTarget.insertAdjacentHTML("beforeend",
+      `<span class="dex-sheet-badge taxon-status-badge ${cls}">${label}${place ? ` · ${place}` : ""}</span>`)
   }
 
   async loadSheetMerlin(taxonId, sciName, commonName, iconicTaxonName) {

@@ -65,6 +65,7 @@ export default class extends Controller {
       if (e.key === "Escape" && this.hasQvTarget && !this.qvTarget.hidden) this.closeQuickView()
     }
     document.addEventListener("keydown", this.onKeyDown)
+    this.bindQvSwipeToClose()
 
     this.renderHeader()
     this.loadAll()
@@ -74,6 +75,64 @@ export default class extends Controller {
     this.cleanupLocation?.()
     document.removeEventListener("keydown", this.onKeyDown)
     clearTimeout(this.loadTimer)
+    clearTimeout(this.qvTimer)
+    if (this.qvDragHandlers) {
+      const { start, move, end } = this.qvDragHandlers
+      this.qvTarget.removeEventListener("touchstart", start)
+      this.qvTarget.removeEventListener("touchmove", move)
+      this.qvTarget.removeEventListener("touchend", end)
+      this.qvTarget.removeEventListener("touchcancel", end)
+    }
+  }
+
+  bindQvSwipeToClose() {
+    const panel = this.qvTarget
+    let startY = 0, startX = 0, lastY = 0, startTime = 0, dragging = false
+    const start = (e) => {
+      if (panel.hidden || e.touches.length !== 1) return
+      if (e.target.closest("button, a, input, select, textarea")) return
+      const t = e.touches[0]
+      startY = t.clientY; startX = t.clientX; lastY = t.clientY; startTime = Date.now(); dragging = false
+      clearTimeout(this.qvTimer)
+    }
+    const move = (e) => {
+      if (e.touches.length !== 1) return
+      const t = e.touches[0]
+      const dy = t.clientY - startY
+      const dx = t.clientX - startX
+      if (!dragging) {
+        if (Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > 8) { startY = -9999; return }
+        if (dy <= 0) return
+        if (dy > 6) { dragging = true; panel.style.transition = "none" }
+      }
+      if (!dragging) return
+      e.preventDefault()
+      lastY = t.clientY
+      panel.style.transform = `translateY(${dy}px)`
+    }
+    const end = () => {
+      if (!dragging) return
+      dragging = false
+      const dy = lastY - startY
+      const elapsed = Math.max(1, Date.now() - startTime)
+      const shouldClose = dy > 70 || (dy > 35 && dy / elapsed > 0.5)
+      if (shouldClose) {
+        panel.style.transition = "transform 0.18s ease"
+        panel.style.transform = "translateY(110%)"
+        this.qvTimer = setTimeout(() => this.closeQuickView(), 180)
+      } else {
+        panel.style.transition = "transform 0.2s ease"
+        panel.style.transform = "translateY(0)"
+        this.qvTimer = setTimeout(() => {
+          if (!panel.hidden) { panel.style.transition = ""; panel.style.transform = "" }
+        }, 200)
+      }
+    }
+    this.qvDragHandlers = { start, move, end }
+    panel.addEventListener("touchstart", start, { passive: true })
+    panel.addEventListener("touchmove", move, { passive: false })
+    panel.addEventListener("touchend", end, { passive: true })
+    panel.addEventListener("touchcancel", end, { passive: true })
   }
 
   openQuickView(event) {
@@ -95,6 +154,9 @@ export default class extends Controller {
 
   closeQuickView() {
     if (!this.hasQvTarget) return
+    clearTimeout(this.qvTimer)
+    this.qvTarget.style.transition = ""
+    this.qvTarget.style.transform = ""
     this.qvTarget.hidden = true
     this.qvBackdropTarget.hidden = true
   }
