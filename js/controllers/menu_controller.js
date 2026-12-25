@@ -1,5 +1,6 @@
 import { Controller } from "@hotwired/stimulus"
 import { buildStamp } from "../version.js"
+import { clearApiCache } from "../services/cache_service.js"
 
 export default class extends Controller {
   static targets = ["button", "panel", "version"]
@@ -45,6 +46,8 @@ export default class extends Controller {
   async reloadPage(event) {
     event?.preventDefault()
     try {
+      // Manual reload refreshes API data (Recent uploads, counts, etc.)
+      await clearApiCache()
       if ("serviceWorker" in navigator) {
         const reg = await navigator.serviceWorker.getRegistration()
         await reg?.update().catch(() => {})
