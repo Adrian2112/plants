@@ -878,7 +878,7 @@ export default class extends Controller {
       }
     }
 
-    const heatUrl = `https://api.inaturalist.org/v1/heatmap/{z}/{x}/{y}.png?taxon_id=${taxonId}`
+    const heatUrl = `https://api.inaturalist.org/v1/heatmap/{z}/{x}/{y}.png?taxon_id=${taxonId}&quality_grade=research`
     if (this.sheetHeatLayer) {
       this.sheetHeatLayer.setUrl(heatUrl)
     } else {

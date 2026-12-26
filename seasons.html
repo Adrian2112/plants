@@ -16,7 +16,9 @@
   <link rel="preconnect" href="https://inaturalist-open-data.s3.amazonaws.com">
   <link rel="preconnect" href="https://cdn.jsdelivr.net">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bulma@1/css/bulma.min.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9/dist/leaflet.min.css">
   <link rel="stylesheet" href="./css/app.css">
+  <link rel="stylesheet" href="./css/pokedex.css">
   <link rel="stylesheet" href="./css/seasons.css">
 
   <script type="importmap">
@@ -137,24 +139,52 @@
           <div class="season-results" data-seasons-target="results"></div>
         </section>
 
-        <!-- Quick view species sheet -->
-        <div class="season-qv-backdrop" data-seasons-target="qvBackdrop" data-action="click->seasons#closeQuickView" hidden></div>
-        <section class="season-qv" data-seasons-target="qv" role="dialog" aria-modal="true" aria-labelledby="seasonQvName" hidden>
-          <div class="season-qv-thumb" data-seasons-target="qvThumb"></div>
-          <div class="season-qv-info">
-            <div class="season-qv-name" id="seasonQvName" data-seasons-target="qvName"></div>
-            <div class="season-qv-secondary" data-seasons-target="qvSecondary" style="display:none;"></div>
-            <div class="season-qv-sci" data-seasons-target="qvSci"></div>
-            <div class="season-qv-meta" data-seasons-target="qvMeta"></div>
-          </div>
-          <div class="season-qv-actions">
-            <a class="button is-success" data-seasons-target="qvFull" href="#">View full species page →</a>
-            <button class="button" type="button" data-action="click->seasons#closeQuickView">Close</button>
+        <!-- Quick view species sheet (Field Guide-style) -->
+        <div class="dex-sheet-backdrop qv-backdrop" data-seasons-target="qvBackdrop" data-action="click->seasons#closeQuickView" hidden></div>
+        <section class="dex-sheet qv-sheet" data-seasons-target="qv" role="dialog" aria-modal="true" aria-labelledby="seasonQvName" hidden>
+          <div class="dex-sheet-handle"></div>
+          <div class="dex-sheet-content">
+            <div class="dex-sheet-header">
+              <div class="dex-sheet-thumb-lg" data-seasons-target="qvThumb" data-action="click->seasons#openQvLightbox" title="Tap to view photos"></div>
+              <div style="flex:1;min-width:0;">
+                <div class="dex-sheet-name" id="seasonQvName" data-seasons-target="qvName"></div>
+                <div class="bookmark-secondary" data-seasons-target="qvSecondary" style="display:none;"></div>
+                <div class="dex-sheet-sci" data-seasons-target="qvSci"></div>
+                <div class="dex-sheet-obs" data-seasons-target="qvMeta"></div>
+              </div>
+            </div>
+
+            <div class="dex-sheet-badges mt-3" data-seasons-target="qvBadges"></div>
+
+            <!-- Heatmap -->
+            <div class="dex-sheet-section mt-4">
+              <div class="is-size-7 has-text-grey mb-2">Where to find nearby</div>
+              <div class="dex-sheet-map" data-seasons-target="qvMapContainer"></div>
+            </div>
+
+            <!-- Season chart -->
+            <div class="dex-sheet-section mt-4">
+              <div class="is-size-7 has-text-grey mb-2">Activity by month near you</div>
+              <div class="dex-mini-season" data-seasons-target="qvChart"></div>
+            </div>
+
+            <a href="#" class="button is-success is-fullwidth mt-4" data-seasons-target="qvFull">View full species page →</a>
+            <a class="button is-small is-outlined mt-2" data-seasons-target="qvMerlin" target="_blank" rel="noopener" style="display:none;">Open in Merlin ↗</a>
           </div>
         </section>
 
+        <!-- Quick-look photo lightbox -->
+        <div class="dex-photo-lightbox" data-seasons-target="qvLightbox" data-action="click->seasons#closeQvPhoto" hidden>
+          <div class="dex-lightbox-annotation" data-seasons-target="qvLightboxAnnotation" hidden></div>
+          <button class="dex-lightbox-nav dex-lightbox-prev" type="button" aria-label="Previous photo" data-action="click->seasons#prevQvPhoto">‹</button>
+          <img data-seasons-target="qvLightboxImg" alt="">
+          <button class="dex-lightbox-nav dex-lightbox-next" type="button" aria-label="Next photo" data-action="click->seasons#nextQvPhoto">›</button>
+          <div class="dex-lightbox-info" data-seasons-target="qvLightboxInfo"></div>
+          <div class="dex-lightbox-caption" data-seasons-target="qvLightboxCaption"></div>
+        </div>
+
         <!-- Full species list sheet -->
-        <div class="season-qv-backdrop season-sheet-backdrop" data-seasons-target="sheetBackdrop" data-action="click->seasons#closeListSheet" hidden></div>
+        <div class="season-sheet-backdrop" data-seasons-target="sheetBackdrop" data-action="click->seasons#closeListSheet" hidden></div>
         <section class="season-sheet" data-seasons-target="sheet" role="dialog" aria-modal="true" aria-labelledby="seasonSheetTitle" hidden>
           <div class="season-sheet-handle" aria-hidden="true"></div>
           <div class="season-sheet-head">
