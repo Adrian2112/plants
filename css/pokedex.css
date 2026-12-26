@@ -947,6 +947,24 @@
   background: var(--primary);
 }
 
+/* Quick-view layer above section nav / page content */
+
+.qv-backdrop {
+  z-index: 90;
+}
+
+.qv-sheet {
+  z-index: 95;
+  will-change: transform;
+}
+
+.qv-backdrop[hidden],
+.qv-sheet[hidden] { display: none !important; }
+
+.qv-sheet .dex-sheet-content {
+  padding-bottom: calc(2.5rem + env(safe-area-inset-bottom, 0px));
+}
+
 /* ── Desktop ── */
 
 @media (min-width: 1024px) {

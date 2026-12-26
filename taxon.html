@@ -19,6 +19,7 @@
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bulma@1/css/bulma.min.css">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9/dist/leaflet.min.css">
   <link rel="stylesheet" href="./css/app.css">
+  <link rel="stylesheet" href="./css/pokedex.css">
 
   <script type="importmap">
   {
@@ -244,6 +245,48 @@
           <h2 class="title is-5 mb-1">Other species commonly misidentified as this</h2>
           <p class="has-text-grey is-size-7 mb-3">Based on iNaturalist identification corrections nearby.</p>
           <div class="dex-similar-grid" data-similar-target="grid"></div>
+        </div>
+
+        <!-- Quick-view species sheet -->
+        <div class="dex-sheet-backdrop qv-backdrop" data-similar-target="qvBackdrop" data-action="click->similar#closeQuickView" hidden></div>
+        <section class="dex-sheet qv-sheet" data-similar-target="qv" role="dialog" aria-modal="true" aria-labelledby="similarQvName" hidden>
+          <div class="dex-sheet-handle"></div>
+          <div class="dex-sheet-content">
+            <div class="dex-sheet-header">
+              <div class="dex-sheet-thumb-lg" data-similar-target="qvThumb" data-action="click->similar#openQvLightbox" title="Tap to view photos"></div>
+              <div style="flex:1;min-width:0;">
+                <div class="dex-sheet-name" id="similarQvName" data-similar-target="qvName"></div>
+                <div class="bookmark-secondary" data-similar-target="qvSecondary" style="display:none;"></div>
+                <div class="dex-sheet-sci" data-similar-target="qvSci"></div>
+                <div class="dex-sheet-obs" data-similar-target="qvMeta"></div>
+              </div>
+            </div>
+
+            <div class="dex-sheet-badges mt-3" data-similar-target="qvBadges"></div>
+
+            <div class="dex-sheet-section mt-4">
+              <div class="is-size-7 has-text-grey mb-2">Where to find nearby</div>
+              <div class="dex-sheet-map" data-similar-target="qvMapContainer"></div>
+            </div>
+
+            <div class="dex-sheet-section mt-4">
+              <div class="is-size-7 has-text-grey mb-2">Activity by month near you</div>
+              <div class="dex-mini-season" data-similar-target="qvChart"></div>
+            </div>
+
+            <a href="#" class="button is-success is-fullwidth mt-4" data-similar-target="qvFull">View full species page →</a>
+            <a class="button is-small is-outlined mt-2" data-similar-target="qvMerlin" target="_blank" rel="noopener" style="display:none;">Open in Merlin ↗</a>
+          </div>
+        </section>
+
+        <!-- Quick-look photo lightbox -->
+        <div class="dex-photo-lightbox" data-similar-target="qvLightbox" data-action="click->similar#closeQvPhoto" hidden>
+          <div class="dex-lightbox-annotation" data-similar-target="qvLightboxAnnotation" hidden></div>
+          <button class="dex-lightbox-nav dex-lightbox-prev" type="button" aria-label="Previous photo" data-action="click->similar#prevQvPhoto">‹</button>
+          <img data-similar-target="qvLightboxImg" alt="">
+          <button class="dex-lightbox-nav dex-lightbox-next" type="button" aria-label="Next photo" data-action="click->similar#nextQvPhoto">›</button>
+          <div class="dex-lightbox-info" data-similar-target="qvLightboxInfo"></div>
+          <div class="dex-lightbox-caption" data-similar-target="qvLightboxCaption"></div>
         </div>
       </div>
 
