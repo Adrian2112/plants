@@ -118,6 +118,34 @@
           <button class="season-today-btn" type="button" data-seasons-target="todayBtn" data-action="click->seasons#resetMonth" hidden>Today</button>
         </div>
 
+        <!-- Map area picker -->
+        <details class="dex-map-panel mb-3"
+                 data-seasons-target="areaPicker"
+                 data-action="toggle->seasons#onAreaPickerToggle">
+          <summary class="dex-map-summary">
+            <span>🗺 Map area</span>
+            <span class="dex-map-radius-badge" data-seasons-target="radiusBadge">50 km radius</span>
+          </summary>
+          <div class="dex-map-body">
+            <div data-seasons-target="areaMap" style="height:200px;border-radius:8px;overflow:hidden;"></div>
+            <div class="dex-map-hint">Drag the map to move the center, or tap to pick a spot.</div>
+            <div class="dex-radius-row mt-3">
+              <span class="dex-radius-label">Radius</span>
+              <div class="dex-radius-pills">
+                <button class="dex-radius-pill" data-radius="10"  data-action="click->seasons#selectRadius">10 km</button>
+                <button class="dex-radius-pill" data-radius="25"  data-action="click->seasons#selectRadius">25 km</button>
+                <button class="dex-radius-pill is-active" data-radius="50" data-action="click->seasons#selectRadius">50 km</button>
+                <button class="dex-radius-pill" data-radius="100" data-action="click->seasons#selectRadius">100 km</button>
+                <button class="dex-radius-pill" data-radius="200" data-action="click->seasons#selectRadius">200 km</button>
+              </div>
+            </div>
+            <button class="button is-small is-outlined is-fullwidth mt-3"
+                    data-action="click->seasons#useMapView">🗺 Use current map view</button>
+            <button class="button is-success is-small is-fullwidth mt-2"
+                    data-action="click->seasons#applyArea">Apply area</button>
+          </div>
+        </details>
+
         <section class="season-deck">
           <div class="season-pulse-card">
             <div class="season-pulse-head">

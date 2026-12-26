@@ -47,9 +47,11 @@ export default class extends Controller {
     this.sheetHeatLayer = null
     this.areaMapInst  = null
     this.areaCircle   = null
+    this.areaMarker   = null
     this.L            = null
     this.searchQuery  = ""
     this.pendingRadius = this.radiusValue
+    this.pendingCenter = null
     this.sheetPhotoZoom = new PhotoZoom(this.sheetLightboxTarget, this.sheetLightboxImgTarget, {
       onSwipe: (dir) => dir > 0 ? this.nextSheetPhoto() : this.prevSheetPhoto(),
       onTap: () => this.nextSheetPhoto(),
@@ -167,6 +169,9 @@ export default class extends Controller {
     const r = coords?.radius ?? this.radiusValue
     if (this.hasRadiusBadgeTarget) {
       this.radiusBadgeTarget.textContent = `${r} km radius`
+    }
+    if (this.hasAreaPickerTarget && this.areaPickerTarget.open && this.areaMapInst && coords) {
+      this.syncAreaMapToCoords()
     }
   }
 
@@ -603,44 +608,109 @@ export default class extends Controller {
   // ─── Area picker ───────────────────────────────────────────────────────────
 
   async onAreaPickerToggle(e) {
-    if (!e.target.open || this.areaMapInst) return
-
-    const L = await this.loadLeaflet()
-    const coords = getActiveCoords()
-    const center = coords ? [coords.lat, coords.lng] : [20, 0]
-    const zoom   = coords ? 8 : 3
-
-    this.areaMapInst = L.map(this.areaMapTarget, {
-      zoomControl: true, scrollWheelZoom: false,
-    }).setView(center, zoom)
-
-    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors', maxZoom: 16,
-    }).addTo(this.areaMapInst)
-
-    if (coords) {
-      const r = (coords.radius ?? this.radiusValue) * 1000
-      this.areaCircle = L.circle(center, {
-        radius: r, color: "#4CAF50", fillColor: "#4CAF50", fillOpacity: 0.08, weight: 2,
-      }).addTo(this.areaMapInst)
-      L.circleMarker(center, { radius: 6, color: "#4CAF50", fillColor: "#4CAF50", fillOpacity: 0.9 }).addTo(this.areaMapInst)
+    if (!e.target.open) {
+      this.resetAreaPreviewToLocation()
+      return
     }
 
-    setTimeout(() => this.areaMapInst.invalidateSize(), 50)
+    const L = await this.loadLeaflet()
+    if (!this.areaMapInst) {
+      const coords = getActiveCoords()
+      const center = coords ? [coords.lat, coords.lng] : [20, 0]
+      const zoom   = coords ? 8 : 3
+      const radius = coords?.radius ?? this.pendingRadius ?? this.radiusValue
+      this.pendingCenter = { lat: center[0], lng: center[1] }
+
+      this.areaMapInst = L.map(this.areaMapTarget, {
+        zoomControl: true, scrollWheelZoom: false,
+      }).setView(center, zoom)
+
+      L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors', maxZoom: 16,
+      }).addTo(this.areaMapInst)
+
+      this.areaCircle = L.circle(center, {
+        radius: radius * 1000, color: "#4CAF50", fillColor: "#4CAF50", fillOpacity: 0.08, weight: 2,
+      }).addTo(this.areaMapInst)
+      this.areaMarker = L.circleMarker(center, {
+        radius: 6, color: "#4CAF50", fillColor: "#4CAF50", fillOpacity: 0.9,
+      }).addTo(this.areaMapInst)
+
+      this.areaMapInst.on("moveend", () => this.syncAreaFromMap())
+      this.areaMapInst.on("click", (ev) => this.areaMapInst?.panTo(ev.latlng))
+      this.setAreaRadiusUI(radius)
+    } else {
+      this.syncAreaMapToCoords()
+    }
+
+    setTimeout(() => this.areaMapInst?.invalidateSize(), 50)
+  }
+
+  setAreaRadiusUI(radius) {
+    this.pendingRadius = radius
+    if (this.areaCircle) this.areaCircle.setRadius(radius * 1000)
+    if (this.hasRadiusBadgeTarget) this.radiusBadgeTarget.textContent = `${radius} km radius`
+    this.element.querySelectorAll(".dex-radius-pill").forEach(b => {
+      b.classList.toggle("is-active", parseInt(b.dataset.radius, 10) === Number(radius))
+    })
+  }
+
+  syncAreaFromMap() {
+    if (!this.areaMapInst) return
+    const c = this.areaMapInst.getCenter()
+    this.pendingCenter = { lat: c.lat, lng: c.lng }
+    this.areaCircle?.setLatLng(c)
+    this.areaMarker?.setLatLng(c)
+  }
+
+  syncAreaMapToCoords() {
+    const coords = getActiveCoords()
+    if (!this.areaMapInst || !coords) return
+    const center = [coords.lat, coords.lng]
+    const radius = coords.radius ?? this.pendingRadius ?? this.radiusValue
+    this.pendingCenter = { lat: coords.lat, lng: coords.lng }
+    this.setAreaRadiusUI(radius)
+    this.areaMapInst.setView(center, Math.max(this.areaMapInst.getZoom(), 8))
+    this.areaCircle?.setLatLng(center)
+    this.areaMarker?.setLatLng(center)
+  }
+
+  resetAreaPreviewToLocation() {
+    const coords = getActiveCoords()
+    const radius = coords?.radius ?? this.radiusValue
+    this.pendingRadius = radius
+    if (coords) this.pendingCenter = { lat: coords.lat, lng: coords.lng }
+    if (this.areaCircle) this.areaCircle.setRadius(radius * 1000)
+    if (this.hasRadiusBadgeTarget) this.radiusBadgeTarget.textContent = `${radius} km radius`
+    this.element.querySelectorAll(".dex-radius-pill").forEach(b => {
+      b.classList.toggle("is-active", parseInt(b.dataset.radius, 10) === Number(radius))
+    })
+    if (coords && this.areaMarker) {
+      const center = [coords.lat, coords.lng]
+      this.areaCircle?.setLatLng(center)
+      this.areaMarker.setLatLng(center)
+    }
   }
 
   selectRadius(e) {
-    this.element.querySelectorAll(".dex-radius-pill").forEach(b => b.classList.remove("is-active"))
-    e.currentTarget.classList.add("is-active")
-    this.pendingRadius = parseInt(e.currentTarget.dataset.radius)
-    if (this.areaCircle) this.areaCircle.setRadius(this.pendingRadius * 1000)
-    if (this.hasRadiusBadgeTarget) this.radiusBadgeTarget.textContent = `${this.pendingRadius} km radius`
+    this.setAreaRadiusUI(parseInt(e.currentTarget.dataset.radius, 10))
+  }
+
+  useMapView() {
+    const map = this.areaMapInst
+    if (!map) return
+    const center = map.getCenter()
+    const bounds = map.getBounds()
+    const radius = Math.max(1, Math.round(map.distance(center, bounds.getNorthEast()) / 1000))
+    this.pendingCenter = { lat: center.lat, lng: center.lng }
+    this.setAreaRadiusUI(radius)
+    this.applyArea()
   }
 
   applyArea() {
-    const coords = getActiveCoords()
-    if (!coords) return
-    setActiveLocation(coords.lat, coords.lng, this.pendingRadius)
+    const center = this.pendingCenter || (this.areaMapInst ? this.areaMapInst.getCenter() : getActiveCoords())
+    if (!center) return
+    setActiveLocation(center.lat, center.lng, this.pendingRadius)
     if (this.hasAreaPickerTarget) this.areaPickerTarget.open = false
   }
 

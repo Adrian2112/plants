@@ -141,6 +141,7 @@
         </summary>
         <div class="dex-map-body">
           <div data-fieldguide-target="areaMap" style="height:200px;border-radius:8px;overflow:hidden;"></div>
+          <div class="dex-map-hint">Drag the map to move the center, or tap to pick a spot.</div>
           <div class="dex-radius-row mt-3">
             <span class="dex-radius-label">Radius</span>
             <div class="dex-radius-pills">
@@ -151,7 +152,9 @@
               <button class="dex-radius-pill" data-radius="200" data-action="click->fieldguide#selectRadius">200 km</button>
             </div>
           </div>
-          <button class="button is-success is-small is-fullwidth mt-3"
+          <button class="button is-small is-outlined is-fullwidth mt-3"
+                  data-action="click->fieldguide#useMapView">🗺 Use current map view</button>
+          <button class="button is-success is-small is-fullwidth mt-2"
                   data-action="click->fieldguide#applyArea">Apply area</button>
         </div>
       </details>

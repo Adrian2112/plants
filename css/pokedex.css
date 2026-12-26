@@ -177,6 +177,13 @@
   border-top: 1px solid var(--border);
 }
 
+.dex-map-hint {
+  margin-top: 0.5rem;
+  font-size: 0.7rem;
+  line-height: 1.35;
+  color: var(--text-muted);
+}
+
 .dex-radius-row {
   display: flex;
   align-items: center;
