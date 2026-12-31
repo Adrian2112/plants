@@ -16,8 +16,8 @@ const PLANT = [
 
 const BIRD = [
   ALL,
-  { label: "Male",     termId: 9, termValueId: 10 },
-  { label: "Female",   termId: 9, termValueId: 11 },
+  { label: "Female",   termId: 9, termValueId: 10 },
+  { label: "Male",     termId: 9, termValueId: 11 },
   { label: "Adult",    termId: 1, termValueId: 2  },
   { label: "Subadult", termId: 1, termValueId: 16 },
   { label: "Juvenile", termId: 1, termValueId: 8  },
@@ -25,16 +25,16 @@ const BIRD = [
 
 const MAMMAL = [
   ALL,
-  { label: "Male",     termId: 9, termValueId: 10 },
-  { label: "Female",   termId: 9, termValueId: 11 },
+  { label: "Female",   termId: 9, termValueId: 10 },
+  { label: "Male",     termId: 9, termValueId: 11 },
   { label: "Adult",    termId: 1, termValueId: 2  },
   { label: "Juvenile", termId: 1, termValueId: 8  },
 ]
 
 const REPTILE = [
   ALL,
-  { label: "Male",     termId: 9, termValueId: 10 },
-  { label: "Female",   termId: 9, termValueId: 11 },
+  { label: "Female",   termId: 9, termValueId: 10 },
+  { label: "Male",     termId: 9, termValueId: 11 },
   { label: "Adult",    termId: 1, termValueId: 2  },
   { label: "Juvenile", termId: 1, termValueId: 8  },
 ]
@@ -49,8 +49,8 @@ const AMPHIBIAN = [
 
 const INSECT = [
   ALL,
-  { label: "Male",     termId: 9, termValueId: 10 },
-  { label: "Female",   termId: 9, termValueId: 11 },
+  { label: "Female",   termId: 9, termValueId: 10 },
+  { label: "Male",     termId: 9, termValueId: 11 },
   { label: "Adult",    termId: 1, termValueId: 2  },
   { label: "Teneral",  termId: 1, termValueId: 3  },
   { label: "Nymph",    termId: 1, termValueId: 5  },
@@ -61,8 +61,8 @@ const INSECT = [
 
 const ARACHNID = [
   ALL,
-  { label: "Male",     termId: 9, termValueId: 10 },
-  { label: "Female",   termId: 9, termValueId: 11 },
+  { label: "Female",   termId: 9, termValueId: 10 },
+  { label: "Male",     termId: 9, termValueId: 11 },
   { label: "Adult",    termId: 1, termValueId: 2  },
   { label: "Juvenile", termId: 1, termValueId: 8  },
 ]
