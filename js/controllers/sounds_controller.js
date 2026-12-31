@@ -157,7 +157,10 @@ export default class extends Controller {
           <div class="sound-info">
             <div class="sound-type">${escHtml(typeLabel)}</div>
             ${typeDesc ? `<div class="sound-desc">${escHtml(typeDesc)}</div>` : ""}
-            ${r.rmk ? `<div class="sound-remarks" title="${escHtml(r.rmk)}">“${escHtml(r.rmk)}”</div>` : ""}
+            ${r.rmk ? `<div class="sound-remarks-wrap">
+              <div class="sound-remarks" data-action="click->sounds#toggleRemarks" title="${escHtml(r.rmk)}">“${escHtml(r.rmk)}”</div>
+              <button type="button" class="sound-more-btn" data-action="click->sounds#toggleRemarks" aria-expanded="false" hidden>More</button>
+            </div>` : ""}
             ${locLine ? `<div class="sound-location">${escHtml(locLine)}</div>` : ""}
             ${details ? `<div class="sound-details">${escHtml(details)}</div>` : ""}
             ${metaLine ? `<div class="sound-meta has-text-grey is-size-7">${escHtml(metaLine)}</div>` : ""}
@@ -173,6 +176,25 @@ export default class extends Controller {
           </div>
         </div>`
     }).join("")
+
+    this.gridTarget.querySelectorAll(".sound-remarks-wrap").forEach(wrap => {
+      const remarks = wrap.querySelector(".sound-remarks")
+      const btn = wrap.querySelector(".sound-more-btn")
+      if (!remarks || !btn) return
+      const truncated = remarks.scrollHeight > remarks.clientHeight + 1
+      wrap.classList.toggle("is-truncatable", truncated)
+      btn.hidden = !truncated
+    })
+  }
+
+  toggleRemarks(event) {
+    const wrap = event.currentTarget.closest(".sound-remarks-wrap")
+    const remarks = wrap?.querySelector(".sound-remarks")
+    const btn = wrap?.querySelector(".sound-more-btn")
+    if (!remarks || !btn || btn.hidden) return
+    const expanded = remarks.classList.toggle("is-expanded")
+    btn.textContent = expanded ? "Show less" : "More"
+    btn.setAttribute("aria-expanded", String(expanded))
   }
 
   togglePlay(event) {
