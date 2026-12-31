@@ -18,9 +18,8 @@ const BIRD = [
   ALL,
   { label: "Female",   termId: 9, termValueId: 10 },
   { label: "Male",     termId: 9, termValueId: 11 },
-  { label: "Adult",    termId: 1, termValueId: 2  },
-  { label: "Subadult", termId: 1, termValueId: 16 },
-  { label: "Juvenile", termId: 1, termValueId: 8  },
+  { label: "Adult",    termId: 1, termValueId: 2 },
+  { label: "Juvenile", termId: 1, termValueId: 8 },
 ]
 
 const MAMMAL = [
@@ -53,6 +52,7 @@ const INSECT = [
   { label: "Male",     termId: 9, termValueId: 11 },
   { label: "Adult",    termId: 1, termValueId: 2  },
   { label: "Teneral",  termId: 1, termValueId: 3  },
+  { label: "Subimago", termId: 1, termValueId: 16 },
   { label: "Nymph",    termId: 1, termValueId: 5  },
   { label: "Larva",    termId: 1, termValueId: 6  },
   { label: "Pupa",     termId: 1, termValueId: 4  },

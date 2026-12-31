@@ -67,7 +67,7 @@ export async function getHistogram(taxonId, termId, termValueId, { lat, lng, rad
 
 const ANNOTATION_LABELS = {
   "1|2": "Adult", "1|3": "Teneral", "1|4": "Pupa", "1|5": "Nymph",
-  "1|6": "Larva", "1|7": "Egg", "1|8": "Juvenile", "1|16": "Subadult",
+  "1|6": "Larva", "1|7": "Egg", "1|8": "Juvenile", "1|16": "Subimago",
   "9|10": "Female", "9|11": "Male",
   "12|13": "Flowering", "12|14": "Fruiting", "12|15": "Budding",
   "36|37": "Leaf Buds", "36|38": "Green Leaves", "36|39": "Colored Leaves", "36|40": "No Leaves",
