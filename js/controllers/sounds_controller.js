@@ -115,12 +115,29 @@ export default class extends Controller {
     else if (this.qualityFilter === "AB") list = list.filter(r => r.q === "A" || r.q === "B")
     if (this.typeFilter !== "all") list = list.filter(r => String(r.type || "").trim() === this.typeFilter)
 
-    const sorted = sortRecordings(list, this.sortMode).slice(0, 5)
-    if (!sorted.length) {
+    const ranked = sortRecordings(list, this.sortMode)
+    let visible = ranked.slice(0, 5)
+    if (this.typeFilter === "all") {
+      const typeKey = (r) => String(r.type || "").trim().toLowerCase() || "recording"
+      const distinctTypes = new Set(ranked.map(typeKey))
+      if (distinctTypes.size > 1) {
+        // When showing all types, include the best recording of each type
+        // instead of filling the list with several recordings of one type.
+        const seen = new Set()
+        visible = []
+        for (const r of ranked) {
+          const key = typeKey(r)
+          if (seen.has(key)) continue
+          seen.add(key)
+          visible.push(r)
+        }
+      }
+    }
+    if (!visible.length) {
       this.gridTarget.innerHTML = `<p class="has-text-grey is-size-7">No recordings match these filters.</p>`
       return
     }
-    this.gridTarget.innerHTML = sorted.map(r => {
+    this.gridTarget.innerHTML = visible.map(r => {
       const loc = roughLocation(r)
       const distance = r.distanceKm != null ? `${formatDistance(r.distanceKm)} away` : ""
       const locLine = [loc, distance].filter(Boolean).join(" · ")
