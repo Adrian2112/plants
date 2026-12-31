@@ -36,6 +36,24 @@ function queryUrl(query, apiKey) {
   return `${BASE}/recordings?query=${encodeURIComponent(query)}&page=1&per_page=100&key=${apiKey}`
 }
 
+// API v3's `file` is a /download URL with Content-Disposition: attachment,
+// which browsers can refuse to play cross-origin. Xeno-canto also serves a
+// direct MP3 at /sounds/uploaded/<uploader>/<file-name>.mp3; derive it from
+// the spectrogram URL (which contains the uploader folder) and file-name.
+function recordingPlayUrl(rec) {
+  const fileName = String(rec["file-name"] || "").trim()
+  const sono = rec.sono || {}
+  const sonoUrl = sono.small || sono.med || sono.large || sono.full || ""
+  const match = String(sonoUrl).match(/\/spectrograms\/([^/]+)\//)
+  if (fileName && match) {
+    const base = fileName.replace(/\.[^.]+$/, "")
+    if (base) {
+      return `https://xeno-canto.org/sounds/uploaded/${match[1]}/${encodeURIComponent(base + ".mp3")}`
+    }
+  }
+  return rec.file || ""
+}
+
 export async function getSounds(sciName, coords = null) {
   const apiKey = getXenoCantoApiKey()
   if (!apiKey) throw new Error("Xeno-canto API key not set in Settings.")
@@ -82,7 +100,7 @@ export async function getSounds(sciName, coords = null) {
     const distanceKm = (c && Number.isFinite(userLat) && Number.isFinite(userLng))
       ? haversineKm(userLat, userLng, c.lat, c.lng)
       : null
-    return { ...rec, distanceKm }
+    return { ...rec, distanceKm, playUrl: recordingPlayUrl(rec) }
   })
 
   return { recordings }

@@ -1,7 +1,7 @@
-const CACHE_NAME = "plantscope-v64"
+const CACHE_NAME = "plantscope-v65"
 const API_CACHE = "plantscope-api-v1"
 const IMG_CACHE = "plantscope-img-v1"
-const AUDIO_CACHE = "plantscope-audio-v1"
+const AUDIO_CACHE = "plantscope-audio-v2"
 const IMG_CACHE_LIMIT = 200
 const AUDIO_CACHE_LIMIT = 40
 const API_TTL_MS = 24 * 60 * 60 * 1000
@@ -32,7 +32,8 @@ self.addEventListener("fetch", (event) => {
   }
 
   if (url.hostname.includes("xeno-canto.org")) {
-    event.respondWith(cacheFirst(request, AUDIO_CACHE, AUDIO_CACHE_LIMIT))
+    // Let the browser stream recordings directly. Audio elements use Range
+    // requests; partial/challenge responses must not be cached as audio.
     return
   }
 

@@ -3,20 +3,39 @@ import { getSounds, sortRecordings } from "../services/xeno_canto_api.js"
 import { getXenoCantoApiKey } from "../services/settings_service.js"
 import { getActiveCoords } from "../services/location_service.js"
 
+const escHtml = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]))
+
+// General context for common Xeno-canto recording types.
+const CALL_TYPE_GUIDES = [
+  { test: /alarm|alert|warning/, text: "Alarm call — used to warn others or signal a nearby threat." },
+  { test: /begging|food-beg/, text: "Begging call — used by young or dependent birds to ask for food." },
+  { test: /flight/, text: "Flight call — given while flying, often to stay in contact with others." },
+  { test: /mating|courtship|display/, text: "Mating call — used to attract a mate." },
+  { test: /territor/, text: "Territorial call — used to warn rivals away from a territory." },
+  { test: /drum/, text: "Drumming — repeated pecking used to advertise territory or attract a mate." },
+  { test: /wing/, text: "Wing sound — mechanical sound made by the wings in flight." },
+  { test: /song/, text: "Song — usually used to defend territory or attract a mate." },
+  { test: /\bcalls?\b/, text: "Call — a contact or attention sound; its meaning varies by species." },
+]
+
 export default class extends Controller {
-  static targets = ["container", "grid", "loadMore", "sort", "quality", "type", "typeWrap"]
+  static targets = ["container", "grid", "loadMore", "sort", "quality", "type", "typeWrap", "error"]
 
   connect() {
     this.sciName = null
     this.activeAudio = null
+    this.activeBtn = null
     this.recordings = []
     this.sortMode = "best"
     this.qualityFilter = "all"
     this.typeFilter = "all"
+    this.playTimer = null
+    this.errorTimer = null
   }
 
   show({ detail: { taxon } }) {
     this.stopAudio()
+    this.clearError()
     const supported = ["Aves", "Mammalia", "Amphibia", "Insecta"]
     if (!supported.includes(taxon.iconic_taxon_name)) {
       this.containerTarget.style.display = "none"
@@ -79,7 +98,7 @@ export default class extends Controller {
       .sort((a, b) => a.localeCompare(b))
     if (types.length > 1) {
       this.typeTarget.innerHTML = `<option value="all">All types</option>` +
-        types.map(t => `<option value="${t}">${t.charAt(0).toUpperCase() + t.slice(1)}</option>`).join("")
+        types.map(t => `<option value="${escHtml(t)}">${escHtml(t.charAt(0).toUpperCase() + t.slice(1))}</option>`).join("")
       if (!types.includes(this.typeFilter)) this.typeFilter = "all"
       this.typeTarget.value = this.typeFilter
       this.typeWrapTarget.hidden = false
@@ -90,6 +109,7 @@ export default class extends Controller {
   }
 
   renderSounds() {
+    this.stopAudio()
     let list = [...this.recordings]
     if (this.qualityFilter === "A") list = list.filter(r => r.q === "A")
     else if (this.qualityFilter === "AB") list = list.filter(r => r.q === "A" || r.q === "B")
@@ -105,16 +125,34 @@ export default class extends Controller {
       const distance = r.distanceKm != null ? `${formatDistance(r.distanceKm)} away` : ""
       const locLine = [loc, distance].filter(Boolean).join(" · ")
       const metaLine = [formatDate(r.date), r.q ? `Quality ${r.q}` : ""].filter(Boolean).join(" · ")
+      const typeLabel = formatType(r.type)
+      const typeDesc = describeCallType(r.type)
+      const details = formatRecordingDetails(r)
+      const playUrl = r.playUrl || r.file || ""
+      const fallbackUrl = r.file && r.file !== playUrl ? r.file : ""
+      const xcUrl = r.url || (r.id ? `https://xeno-canto.org/${r.id}` : "")
+      const credit = [
+        r.rec ? `🎙 ${escHtml(r.rec)}` : "",
+        xcUrl ? `<a href="${escHtml(xcUrl)}" target="_blank" rel="noopener">${r.id ? `XC${escHtml(r.id)}` : "Xeno-canto"} ↗</a>` : "",
+      ].filter(Boolean).join(" · ")
       return `
         <div class="sound-item">
           <div class="sound-info">
-            <div class="sound-type">${formatType(r.type)}</div>
-            ${locLine ? `<div class="sound-location">${locLine}</div>` : ""}
-            ${metaLine ? `<div class="sound-meta has-text-grey is-size-7">${metaLine}</div>` : ""}
+            <div class="sound-type">${escHtml(typeLabel)}</div>
+            ${typeDesc ? `<div class="sound-desc">${escHtml(typeDesc)}</div>` : ""}
+            ${r.rmk ? `<div class="sound-remarks" title="${escHtml(r.rmk)}">“${escHtml(r.rmk)}”</div>` : ""}
+            ${locLine ? `<div class="sound-location">${escHtml(locLine)}</div>` : ""}
+            ${details ? `<div class="sound-details">${escHtml(details)}</div>` : ""}
+            ${metaLine ? `<div class="sound-meta has-text-grey is-size-7">${escHtml(metaLine)}</div>` : ""}
+            ${credit ? `<div class="sound-credit">${credit}</div>` : ""}
           </div>
           <div class="sound-play-group">
             <span class="has-text-grey is-size-7">${formatLength(r.length)}</span>
-            <button class="sound-play-btn" data-file="${r.file}" data-action="click->sounds#togglePlay" aria-label="Play">▶</button>
+            <button class="sound-play-btn" type="button"
+                    data-file="${escHtml(playUrl)}"
+                    data-fallback="${escHtml(fallbackUrl)}"
+                    data-action="click->sounds#togglePlay"
+                    aria-label="Play">▶</button>
           </div>
         </div>`
     }).join("")
@@ -122,22 +160,132 @@ export default class extends Controller {
 
   togglePlay(event) {
     const btn = event.currentTarget
-    const file = btn.dataset.file
+    if (!btn) return
 
-    if (this.activeAudio && !this.activeAudio.paused) {
-      this.activeAudio.pause()
-      this.activeAudio = null
-      this.gridTarget.querySelectorAll(".sound-play-btn").forEach(b => b.textContent = "▶")
-      if (btn.dataset.active) { delete btn.dataset.active; return }
+    if (this.activeBtn === btn && this.activeAudio) {
+      this.stopAudio()
+      return
     }
 
-    const audio = new Audio(file)
+    this.stopAudio()
+    const playUrl = btn.dataset.file || ""
+    const fallbackUrl = btn.dataset.fallback || ""
+    if (!playUrl) {
+      this.showError("No audio file is available for this recording.")
+      return
+    }
+    this.clearError()
+
+    const audio = new Audio()
+    audio.preload = "auto"
     this.activeAudio = audio
-    btn.textContent = "⏹"
+    this.activeBtn = btn
+    btn.textContent = "…"
+    btn.setAttribute("aria-label", "Loading")
     btn.dataset.active = "1"
-    audio.play()
-    audio.onended = () => { btn.textContent = "▶"; delete btn.dataset.active; this.activeAudio = null }
-    audio.onerror = () => { btn.textContent = "▶"; delete btn.dataset.active; this.activeAudio = null }
+
+    let usedFallback = false
+    let started = false
+    let attempt = 0
+
+    const armTimeout = () => {
+      clearTimeout(this.playTimer)
+      this.playTimer = setTimeout(() => {
+        if (this.activeAudio === audio && !started) fail()
+      }, 15000)
+    }
+
+    const attemptPlay = (token) => {
+      const p = audio.play()
+      if (p && typeof p.catch === "function") {
+        p.catch(() => {
+          if (this.activeAudio === audio && !started && token === attempt) fail()
+        })
+      }
+    }
+
+    const loadSource = (url) => {
+      const token = ++attempt
+      audio.src = url
+      audio.load()
+      armTimeout()
+      attemptPlay(token)
+    }
+
+    const fail = () => {
+      if (this.activeAudio !== audio) return
+      clearTimeout(this.playTimer)
+      if (!usedFallback && fallbackUrl && fallbackUrl !== playUrl) {
+        usedFallback = true
+        started = false
+        loadSource(fallbackUrl)
+        return
+      }
+      this.stopAudio()
+      this.showError("Couldn't play this recording. It may be unavailable or blocked by the audio host.")
+    }
+
+    audio.addEventListener("playing", () => {
+      if (this.activeAudio !== audio) return
+      started = true
+      clearTimeout(this.playTimer)
+      this.playTimer = null
+      btn.textContent = "⏹"
+      btn.setAttribute("aria-label", "Stop")
+    })
+    audio.addEventListener("ended", () => {
+      if (this.activeAudio === audio) this.stopAudio()
+    })
+    audio.addEventListener("error", () => {
+      if (this.activeAudio === audio) fail()
+    })
+
+    loadSource(playUrl)
+  }
+
+  resetButton(btn) {
+    if (!btn) return
+    btn.textContent = "▶"
+    btn.setAttribute("aria-label", "Play")
+    delete btn.dataset.active
+  }
+
+  stopAudio(resetButtons = true) {
+    clearTimeout(this.playTimer)
+    this.playTimer = null
+    const audio = this.activeAudio
+    this.activeAudio = null
+    this.activeBtn = null
+    if (audio) {
+      audio.onended = null
+      audio.onerror = null
+      audio.onplaying = null
+      try {
+        audio.pause()
+        audio.removeAttribute("src")
+        audio.load()
+      } catch { /* ignore */ }
+    }
+    if (resetButtons && this.hasGridTarget) {
+      this.gridTarget.querySelectorAll(".sound-play-btn").forEach(b => this.resetButton(b))
+    }
+  }
+
+  clearError() {
+    clearTimeout(this.errorTimer)
+    this.errorTimer = null
+    if (this.hasErrorTarget) {
+      this.errorTarget.textContent = ""
+      this.errorTarget.style.display = "none"
+    }
+  }
+
+  showError(message) {
+    if (!this.hasErrorTarget) return
+    this.errorTarget.textContent = message
+    this.errorTarget.style.display = ""
+    clearTimeout(this.errorTimer)
+    this.errorTimer = setTimeout(() => this.clearError(), 7000)
   }
 
   setNavLink(visible) {
@@ -149,15 +297,9 @@ export default class extends Controller {
     return Array(4).fill(`<div class="sound-item skeleton" style="height:4rem;border-radius:6px;"></div>`).join("")
   }
 
-  stopAudio() {
-    if (this.activeAudio) {
-      this.activeAudio.pause()
-      this.activeAudio = null
-    }
-  }
-
   disconnect() {
     this.stopAudio()
+    clearTimeout(this.errorTimer)
   }
 }
 
@@ -181,6 +323,24 @@ function formatType(type) {
     const t = part.trim()
     return t ? t.split(/\s+/).map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(" ") : ""
   }).filter(Boolean).join(" · ")
+}
+
+function describeCallType(type) {
+  const raw = String(type || "").toLowerCase()
+  if (!raw) return ""
+  const guide = CALL_TYPE_GUIDES.find(g => g.test.test(raw))
+  return guide?.text || ""
+}
+
+function formatRecordingDetails(rec) {
+  const parts = []
+  const sex = String(rec.sex || "").trim().toLowerCase()
+  if (sex && sex !== "uncertain" && sex !== "unknown") parts.push(sex.charAt(0).toUpperCase() + sex.slice(1))
+  const stage = String(rec.stage || "").trim()
+  if (stage) parts.push(stage.charAt(0).toUpperCase() + stage.slice(1))
+  const method = String(rec.method || "").trim()
+  if (method) parts.push(method.charAt(0).toUpperCase() + method.slice(1))
+  return parts.join(" · ")
 }
 
 function roughLocation(rec) {
